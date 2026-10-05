@@ -1,0 +1,69 @@
+.compro-settings { max-width: 760px; }
+.compro-settings__card {
+	margin-top: 16px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	box-shadow: 0 1px 2px rgba( 0, 0, 0, .04 );
+	overflow: hidden;
+}
+.compro-settings__header {
+	padding: 20px 28px;
+	border-bottom: 1px solid #f0f0f1;
+}
+.compro-settings__header h2 { margin: 0 0 4px; font-size: 15px; line-height: 1.4; }
+.compro-settings__header p { margin: 0; color: #646970; }
+.compro-settings__notice:not( :empty ) { padding: 16px 28px 0; }
+.compro-settings__body { padding: 4px 28px; }
+.compro-settings__row {
+	display: flex;
+	gap: 32px;
+	align-items: flex-start;
+	padding: 24px 0;
+	border-bottom: 1px solid #f0f0f1;
+}
+.compro-settings__row:last-child { border-bottom: none; }
+.compro-settings__label { flex: 0 0 240px; }
+.compro-settings__label label { display: block; font-weight: 600; margin-bottom: 6px; }
+.compro-settings__label .description {
+	margin: 0;
+	font-size: 12.5px;
+	line-height: 1.6;
+	color: #646970;
+}
+.compro-settings__control { flex: 1 1 auto; min-width: 0; padding-top: 2px; }
+.compro-settings__suffix { margin-left: 8px; color: #646970; }
+.compro-settings__footer {
+	display: flex;
+	justify-content: flex-end;
+	padding: 16px 28px;
+	background: #f6f7f7;
+	border-top: 1px solid #f0f0f1;
+}
+.compro-logo { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 16px; }
+.compro-logo__bar {
+	display: flex;
+	align-items: center;
+	height: 48px;
+	padding: 0 16px;
+	border-radius: 6px;
+	box-sizing: border-box;
+	width: max-content;
+	max-width: 100%;
+}
+.compro-logo__bar--light { background: #fff; border: 1px solid #dcdcde; }
+.compro-logo__bar--dark { background: #1d2327; border: 1px solid #1d2327; }
+.compro-logo__bar img { display: block; height: 32px; width: auto; max-width: 240px; object-fit: contain; }
+.compro-logo__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.compro-logo__actions .button {
+	min-height: 0;
+	padding: 2px 10px;
+	font-size: 12px;
+	line-height: 1.9;
+}
+.compro-logo__actions .compro-logo-remove { color: #b32d2e; text-decoration: none; }
+.compro-logo__actions .compro-logo-status { color: #787c82; font-size: 12px; }
+@media ( max-width: 782px ) {
+	.compro-settings__row { flex-direction: column; gap: 12px; }
+	.compro-settings__label { flex-basis: auto; }
+}

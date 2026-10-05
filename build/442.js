@@ -1,0 +1,1 @@
+"use strict";(globalThis.webpackChunktruecommunity=globalThis.webpackChunktruecommunity||[]).push([[442],{4442(e,c,t){t.r(c),t.d(c,{default:()=>s}),t(6087);var o=t(790);const s=()=>(0,o.jsxs)("div",{className:"compro-community-page",children:[(0,o.jsx)("h1",{children:"About"}),(0,o.jsx)("p",{children:"Welcome to the About page"})]})}}]);
