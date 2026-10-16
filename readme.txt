@@ -1,129 +1,353 @@
-=== TrueCommunity ===
+=== TrueCommunity – Community & LMS: Social Network, Groups, Courses & Quizzes ===
 Contributors: communitypro
-Tags: community, social network, groups, courses
+Tags: community, lms, courses, social network, groups
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 0.1.0
+Stable tag: 0.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-A complete social community for WordPress — activity feed, member profiles, groups, private messages and online courses.
+Community and LMS plugin for WordPress: activity feed, groups, messaging, courses and quizzes. Your community and courses, on your own site.
 
 == Description ==
 
-TrueCommunity turns a WordPress site into a place people come back to. Members post to a shared feed, react and reply to each other, form groups around what they care about, message each other privately, and work through courses — all inside your own site, on your own domain, with no third-party community platform in the middle.
+**TrueCommunity is a community and LMS plugin for WordPress.** Build a private social network and run online courses on the same site, with the same members, on your own domain. Members use their existing WordPress accounts, your data stays in your own database, and there are no per-member fees.
 
-The whole front end runs as a single-page React application on top of the WordPress REST API, so moving between the feed, a group and a lesson feels instant rather than like a page reload.
+Instead of stitching together a community plugin, a separate LMS plugin and a messaging add-on, TrueCommunity gives you the activity feed, member profiles, groups, private messaging, notifications, courses and quizzes in one connected plugin. It is free, and it is a complete community with courses, not a trial.
 
-= The activity feed =
+Use it to build a course community, a membership community, a coaching or cohort program, a customer or support community, a school or academy space, or a niche social network.
 
-* Rich text composer with mentions, emoji, links and media attachments
-* Image, video and file attachments, with a built-in lightbox
+[Features](https://truecommunitypro.com/) | [Comparison](https://truecommunitypro.com/free-vs-pro/) | [Docs](https://truecommunitypro.com/docs/) | [Pricing](https://truecommunitypro.com/pricing/)
+
+[youtube https://www.youtube.com/watch?v=_zbAovOEfyM]
+
+= Why choose TrueCommunity? =
+
+* **Community and LMS in one plugin.** Learners and community members share one account, one profile and one feed.
+* **Courses and quizzes included free.** Sections, lessons, auto-graded quizzes with seven question types, enrollment, progress tracking and completion.
+* **Uses your existing WordPress users.** No second login and no duplicate user database.
+* **Your data, your site.** Everything stays in your WordPress database. No platform fees and no per-member pricing.
+* **Switch features on or off.** Enable only the modules you need: feed, groups, courses, messages, notifications.
+* **Multisite compatible.** Activate it on each site that needs a community.
+* **Your own name and branding.** Set your community name, slug and light and dark brand logos.
+* **Dark mode.** Dark mode across the whole interface.
+* **Limits you control.** Set per-page limits, upload size and attachment count.
+* **Works with any theme.** The community runs in its own layout, so it does not depend on your theme's templates.
+
+= Activity feed =
+
+A social-style feed gives members a reason to come back. Members post, react and reply, and you can keep important announcements at the top.
+
+* Rich posts with mentions, emoji, links and media
+* Photo, video and file attachments with a lightbox
 * Polls with live results
-* Reactions, likes, bookmarks and threaded comments
-* Pinned posts to keep announcements at the top
-* @mentions that notify the person mentioned
+* Reactions, likes and threaded comments
+* Bookmarks and pinned posts
+* @mention notifications, so people know when they are being talked to
 
-= Members and profiles =
+= Members, profiles and groups =
 
-* A searchable member directory
-* Profile pages with cover image, avatar, bio and location
-* Clean profile URLs such as `/community/u/username`
-* Member connections with friend requests, plus blocking for anyone who needs it
+Profiles help members recognise each other, and groups split a large community into focused spaces: one for each course cohort, topic, region or team.
 
-= Groups =
-
+* Searchable member directory
+* Profiles with cover, avatar, bio, location and clean URLs
+* Friend requests and blocking
 * Public, private and locked groups
-* Join requests, invitations, and admin / moderator / member roles
-* A separate feed inside every group
-* Group-level moderation for organisers
+* Join requests, invitations and admin, moderator and member roles
+* A separate feed in each group
+* Moderation tools to keep discussions healthy
 
-= Courses =
+= Online courses and quizzes (built-in LMS) =
 
-* Courses built from lessons
-* Quizzes with automatic grading
-* Enrollment, progress tracking and completion
-* A course member list for instructors
+Teach inside your community, so learning and discussion live in one place instead of a course platform plus a separate forum.
 
-= Private messages =
+* Courses built from sections and lessons
+* Auto-graded quizzes with seven question types, passing scores and attempt limits
+* Enrollment (open, private or locked), progress tracking and completion
+* An instructor view of course members
+* A discussion feed for learners
 
-* One-to-one and group conversations
-* Attachments and mentions inside chat
+= What learners see =
+
+Learners open **Courses** from the left menu and click a course. Depending on the course they see **Enroll**, **Request to Enroll** (which waits for admin approval) or **Accept Invitation**, and the courses they have joined appear under **My Courses**.
+
+* An **Overview** tab showing how many lessons are finished and how many remain
+* A **Continue learning** card that takes them back to their next lesson
+* **Mark as Complete** and **Next** buttons, and a **Course Outline** that ticks every finished lesson
+* A **Comments** tab for asking questions about a lesson
+* A **Personal Note** tab, a private notebook that only the learner can see
+* Quizzes that show the question count, pass mark and attempts left before they start, then a score and pass or fail result, a **Review** of the correct answers and **Retake quiz** while attempts remain
+
+= Quiz details =
+
+* Seven question types: single choice, multiple choice, true / false, short answer, fill in the blank, matching, and sorting / ordering
+* Points for each question, and an optional explanation that learners see after they submit
+* A passing score (for example 70%) and a maximum number of attempts (0 means unlimited)
+* Short answers can accept more than one spelling, such as color and colour
+* Choose when a quiz appears: after a lesson, after a section, after the whole course, or not automatically
+* Quizzes stay hidden from learners until you publish them
+
+= For instructors and course admins =
+
+* Invite people one by one, or enroll whole groups: current group members are enrolled and anyone who joins those groups later is enrolled automatically
+* Course roles: Admin, Instructor and Student
+* Accept or reject join requests to private courses, cancel pending invitations, and remove or block a member from a course
+
+= Messaging and notifications =
+
+* One-to-one and group chats with attachments and mentions
 * Unread counts and near-real-time delivery
+* In-app notification bell
+* Branded notification emails: your logo, sender name, footer and chosen events
+* Email is sent after the page response, so it never slows your site down
 
-= Notifications =
+= How courses and community work together =
 
-* An in-app notification bell covering every activity type
-* Email templates carrying your own logo, sender name and footer text
-* You decide which events send email, event by event
-* Mail is handed off after the page response, so it never slows the site down
+Most course sites lose students in the gaps between tools: the lesson is in one plugin, the discussion is in another, and the student profile lives somewhere else. TrueCommunity keeps it together. A student joins a course, asks a question in the lesson comments, shows up in the member directory, posts a win in the feed and sends a private message to the instructor, all with one WordPress account.
 
-= Built for site owners =
+* Enroll whole groups into a course, so a cohort group and its course stay in sync
+* Use a group for every cohort, class or program, each with its own feed
+* Keep private notes and lesson comments next to the content
+* Show learners a "continue learning" shortcut that takes them back to their next lesson
+* Let instructors see course members, progress and quiz results in one place
 
-* Turn Stories, Groups, Courses, Messages and Notifications on or off individually
-* Your own community name, slug and light/dark brand logos
-* Dark mode across the whole interface
-* Per-page limits, upload size and attachment count you control
-* Multisite friendly — activate it on each site that needs it
+= Ideas you can build today =
+
+* **A cohort course with a private group.** Create a private group for the cohort, enroll the group in a course and let members support each other in the group feed.
+* **A free community with paid courses.** Keep the community open to all members and make advanced courses private or locked.
+* **A self-paced academy.** Publish courses with sections, lessons and quizzes, and let learners track their own progress.
+* **A customer community.** Public groups for product topics, private groups for beta testers, and announcements pinned to the top of the feed.
+* **A coaching program.** One group per client program, private messages for one-to-one support and polls for quick check-ins.
+* **A paid cohort launch.** Set open and close dates and a seat limit, sell the course through WooCommerce, and enroll the cohort's group so people who join the group later are enrolled automatically. Needs Pro.
+* **A drip-fed program.** Release lessons a few days after each student joins, or on dates you choose, and keep students talking in the lesson comments. Needs Pro.
+* **A paid course with renewals.** Let access end after 365 days and let students renew with a single purchase. Needs Pro.
+* **A skip-ahead path.** Add a challenge exam so experienced students can test out of a course. Needs Pro.
+* **A homework course.** Require a file upload in lessons, approve submissions and answer students in the feedback thread. Needs Pro.
+
+= Free and Pro at a glance =
+
+* **Free:** the complete community (feed, profiles, groups, messaging, notifications) and courses with sections, lessons, quizzes, enrollment, progress and completion. Updates come from WordPress.org and support is in the WordPress.org forum.
+* **Pro (optional add-on):** advanced course tools, course selling through WooCommerce or Easy Digital Downloads, and gamification, with updates and private email support while your license is active and a 14-day money-back guarantee.
+
+= Pro course tools in detail =
+
+These advanced course tools are part of the optional Pro add-on. The free plugin keeps its courses, lessons, quizzes, enrollment, progress and completion.
+
+**Course settings.** Every course gets a Settings tab with:
+
+* Free or paid: students join at no charge, or buy the course once and then join
+* Lesson list visibility: show the lesson list to everyone before they join, or only to people who have joined
+* Progression: in order, where each step unlocks the next, or any order with nothing locked
+* Prerequisites: anyone can join, or students must finish other courses first (all of them, or any one of them)
+* Access expiry: access ends after a number of days, such as 365, with an option to delete progress when access ends
+* Open and close dates, useful for cohorts and launches
+* A maximum number of people, so a full course shows "Course is full"
+
+**Lesson rules.**
+
+* Free preview lessons that anyone can open before joining
+* Drip content: open as soon as students join, a few days after they join, or on a date you choose
+* Live classes held outside the site, with attendance that is optional or confirmed by a manager before students continue
+* A required video, a required file upload or a minimum time on the lesson (one of these finish rules per lesson or topic)
+* Points for completing a lesson, when gamification is on
+
+**Assignments.** Students upload files inside a lesson. You approve one or several at once and leave feedback that students can reply to. Learners see "Awaiting approval" until you approve, and approval completes the lesson.
+
+**Challenge exams.** Experienced students can skip a course by passing an exam. Each course has one challenge exam and students get one try. Passing marks the whole course complete; failing means they work through the lessons as usual.
+
+**Selling courses.** Link a private course to a WooCommerce or Easy Digital Downloads product. The course shows a Buy button with the price (and the original price when the product is on sale), buyers are enrolled right after checkout, and students whose access has expired see **Renew access**. Open courses are free to join, and locked courses do not appear for purchase.
+
+**Student progress and results.** Reset a student's progress from the course members list, and see quiz submission details.
+
+= Built for the modern web =
+
+TrueCommunity is built on the WordPress REST API and runs in its own layout, so community pages stay consistent and do not depend on your theme's page templates. Its authentication and data endpoints are available to other clients, which makes future mobile experiences possible.
+
+TrueCommunity runs as a single-page React application on top of the WordPress REST API, and its token authentication endpoints let mobile and other clients sign in against the same site.
+
+= What is coming next =
+
+TrueCommunity is under active development, and your feedback in the support forum helps decide what comes first. These items are planned and are not available yet:
+
+* Certificates and SCORM support for courses
+* A migrator to bring your community over from other community plugins
+* More integrations
+* More powerful gamification
+* More of what a smart community and course site needs
+
+= Perfect for =
+
+* **Online course creators and coaches** who want students to learn and connect in one place
+* **Membership communities** that want a private space for members
+* **Schools, academies and training providers** with cohorts and lessons
+* **Brands and customer communities** that want conversations on their own site
+* **Support and help communities** where customers answer each other
+* **Clubs, nonprofits and professional networks**
+* **Internal company or team communities**
+
+= Looking for an all-in-one alternative? =
+
+If you currently run a community plugin and a separate LMS plugin, or you are comparing a BuddyPress-style community with a dedicated LMS, TrueCommunity gives you both in one plugin, with a free tier that includes real courses and quizzes.
+
+= Need more? TrueCommunity Pro =
+
+The free plugin stays free, and nothing in it moves to Pro. Pro is an optional add-on that works alongside the free plugin and adds advanced course tools (topics, drip content, prerequisites, cohort seat limits and dates, access expiry, required video and timers, assignments, live classes with attendance, challenge exams), course selling through WooCommerce or Easy Digital Downloads, and gamification (points, ranks, badges, challenges and leaderboards). [Compare Free and Pro](https://truecommunitypro.com/free-vs-pro/).
+
+= Documentation =
+
+Step-by-step guides are in the [TrueCommunity documentation](https://truecommunitypro.com/docs/).
+
+* [Create a course](https://truecommunitypro.com/docs/create-a-course/)
+* [Sections and lessons](https://truecommunitypro.com/docs/sections-and-lessons/)
+* [Create quizzes](https://truecommunitypro.com/docs/create-quizzes/)
+* [Take a course](https://truecommunitypro.com/docs/take-a-course/)
+* [Course members](https://truecommunitypro.com/docs/course-members/)
+* [Course settings (Pro)](https://truecommunitypro.com/docs/course-settings/)
+* [Lesson rules (Pro)](https://truecommunitypro.com/docs/lesson-rules/)
+* [Sell a course (Pro)](https://truecommunitypro.com/docs/sell-a-course/)
 
 == Installation ==
 
-1. Upload the `truecommunity` folder to `/wp-content/plugins/`, or install the plugin from the Plugins screen in WordPress.
-2. Activate the plugin through the Plugins screen.
-3. Open **TrueCommunity → Configuration** and set your community name and slug.
-4. Visit your community at `yoursite.com/<your-slug>`.
+1. In your WordPress admin go to **Plugins > Add New** and search for "TrueCommunity".
+2. Click **Install Now**, then **Activate**.
+3. Open **TrueCommunity** in the dashboard and set your community name and URL (default: yoursite.com/community).
+4. Choose which modules to enable, then visit your community page and invite your first members.
+
+Requires WordPress 6.3+, PHP 8.0+ and pretty permalinks (not "Plain"). You can also upload the plugin ZIP through **Plugins > Add New > Upload Plugin**.
 
 == Frequently Asked Questions ==
 
-= Do my members need a separate account? =
+= What is TrueCommunity? =
 
-No. TrueCommunity uses your existing WordPress users. Anyone who can log in to the site is a member.
+A free community and LMS plugin for WordPress. It adds a social network, groups, messaging, courses and quizzes to your own website.
 
-= Does it work on multisite? =
+= Is TrueCommunity a community plugin or an LMS plugin? =
 
-Yes. Activate it on each site that needs a community. Network activation is intentionally not supported, because each site keeps its own community content.
+Both. The free plugin includes the activity feed, profiles, groups, messaging, notifications and a course builder with quizzes, so you can run a community and courses without a second plugin.
 
-= Can I switch features off? =
+= Are courses and quizzes really free? =
 
-Yes. Stories, Groups, Courses, Messages and Notifications are each a separate module you can disable from the settings screen.
+Yes. Sections, lessons, seven quiz question types with auto-grading, enrollment, progress tracking and completion are in the free plugin. Advanced course tools, course selling and gamification are in the optional Pro add-on.
+
+= Is TrueCommunity a BuddyPress alternative? =
+
+It covers the same core needs (activity feed, profiles, groups and messages) in a single plugin, and adds built-in courses.
+
+= Can I build a private community? =
+
+Yes. Groups can be public, private or locked, and courses can be open, private or locked.
+
+= Do my members need separate accounts? =
+
+No. Anyone who can log in to your WordPress site is a member.
+
+= Can I sell courses? =
+
+Course selling is part of the optional Pro add-on and works through WooCommerce or Easy Digital Downloads.
+
+= Can I turn features off? =
+
+Yes. Each module can be switched on or off individually.
+
+= Does it work with WordPress multisite? =
+
+Yes. Activate it on each site individually. Network activation is not supported.
 
 = Does it work with my theme? =
 
-The community runs on its own set of URLs with its own layout, so it does not depend on your theme's templates. Your theme still handles the rest of the site.
+Yes. The community uses its own layout on its own pages, while your theme controls the rest of your site.
 
-= Why is there a public login endpoint? =
+= Is there a mobile app? =
 
-The community exposes three token endpoints under `compro/v1/auth` (`login`, `refresh`, `logout`) so a companion mobile client can sign in against the same site. They are the only write routes reachable without a session, exactly like `wp-login.php`, and they must be public for the same reason. `login` verifies credentials through `wp_authenticate()`, so every login filter and security plugin on the site still applies, and repeated failures from one address are locked out for fifteen minutes. The token is signed with a per-site secret generated with `random_bytes()` on first use, stored in an option and never included in any REST response. It carries a fingerprint of the password hash, so changing a password invalidates every token issued for that account. The bundled web app itself uses ordinary cookie authentication and never touches these routes.
+Not yet. The community works in phone browsers.
+
+= Will free features move to Pro? =
+
+No. Current free features stay free.
+
+= Where do I get support? =
+
+Use the plugin's support forum on WordPress.org.
+
+= What quiz question types are included? =
+
+Seven: single choice, multiple choice, true / false, short answer, fill in the blank, matching, and sorting / ordering. Each question has points and an optional explanation, and quizzes have a passing score and an attempt limit.
+
+= Can I enroll a whole group in a course? =
+
+Yes. Open the course, go to the Members tab, choose New Invitation and use the Group tab. Current group members are enrolled, and anyone who joins those groups later is enrolled automatically.
+
+= Can I drip lessons over time? =
+
+Yes, with Pro. A lesson can open as soon as students join, a few days after they join, or on a date you choose. Before it opens, students see "Not available yet."
+
+= Can I limit who joins a course or how long access lasts? =
+
+Yes, with Pro. You can require other courses to be finished first, set open and close dates, cap the number of people, and end access after a number of days.
+
+= Can learners submit assignments? =
+
+Yes, with Pro. Assignments are file uploads inside a lesson. You approve them and leave feedback, and the lesson is complete once the file is approved.
+
+= Can I run live classes? =
+
+Yes, with Pro. Mark a lesson as a live class held outside the site, and choose whether attendance is optional or must be confirmed by a manager before students continue.
+
+= Can experienced students skip a course? =
+
+Yes, with Pro. A challenge exam lets an experienced student skip the course. If they pass, the whole course is marked complete. Each course has one challenge exam and students get one try.
+
+= How does selling a course work? =
+
+With Pro, install WooCommerce or Easy Digital Downloads, create a product for the course, set the course enrollment to Private and link the product in the course Settings. Buyers see a Buy button, are enrolled right after checkout, and can renew expired access.
+
+= Does it support certificates or SCORM? =
+
+Not yet. Certificates and SCORM are planned and will be added in a future update.
+
+= Can I migrate from another community plugin? =
+
+Not yet. A migrator for moving over from other community plugins is planned, along with more integrations.
+
+= Where is the documentation? =
+
+The guides are in the [TrueCommunity documentation](https://truecommunitypro.com/docs/). For courses, start with [Create a course](https://truecommunitypro.com/docs/create-a-course/) and [Sections and lessons](https://truecommunitypro.com/docs/sections-and-lessons/).
 
 == External services ==
 
-TrueCommunity does not call any external service on its own, and it sends nothing anywhere in the background. The three services below are contacted by the visitor's browser only when a member actually uses the feature that needs them.
+TrueCommunity can embed content from third-party services. These connections happen in the visitor's browser and only when a member adds or opens such content.
 
-= YouTube =
+TrueCommunity does not call any external service on its own and sends nothing in the background.
 
-Used only when a member posts a YouTube link. The video is then embedded from youtube.com and its preview thumbnail is loaded from img.youtube.com, which sends the video ID and the visitor's IP address to YouTube. No YouTube account or API key is involved.
-Terms of service: https://www.youtube.com/t/terms
-Privacy policy: https://policies.google.com/privacy
+* **YouTube**: used to display YouTube videos that members share in posts. The video is embedded from youtube.com and its thumbnail is loaded from img.youtube.com. Data sent: the video ID and the visitor's IP address. No account or API key is involved. [Terms](https://www.youtube.com/t/terms), [Privacy](https://policies.google.com/privacy)
+* **Vimeo**: used to display Vimeo videos that members share in posts. The video is embedded from player.vimeo.com and its thumbnail is requested from the public oEmbed endpoint (vimeo.com/api/oembed.json). Data sent: the video URL and the visitor's IP address. No account or API key is involved. [Terms](https://vimeo.com/terms), [Privacy](https://vimeo.com/privacy)
+* **Google Maps**: used to display a map of the location a member adds to their profile. The map is embedded from maps.google.com. Data sent: the location text and the visitor's IP address. No API key is involved, and no location is sent unless the member enters one. [Terms](https://maps.google.com/help/terms_maps/), [Privacy](https://policies.google.com/privacy)
 
-= Vimeo =
+== Screenshots ==
 
-Used only when a member posts a Vimeo link. The video is embedded from player.vimeo.com and its thumbnail is requested from the public Vimeo oEmbed endpoint (vimeo.com/api/oembed.json), which sends the video URL and the visitor's IP address to Vimeo. No Vimeo account or API key is involved.
-Terms of service: https://vimeo.com/terms
-Privacy policy: https://vimeo.com/privacy
-
-= Google Maps =
-
-Used only when a member adds a location to their profile. A map for that location is embedded from maps.google.com, which sends the location text and the visitor's IP address to Google. No API key is involved, and no location is collected unless the member types one in.
-Terms of service: https://maps.google.com/help/terms_maps/
-Privacy policy: https://policies.google.com/privacy
+1. The activity feed with posts, photos, reactions and community widgets.
+2. The groups directory with public and private groups.
+3. The members directory.
+4. A member profile with bio, contact details and location.
+5. The course catalog.
+6. A course overview with the member's progress.
+7. A lesson with the course outline and comments.
+8. The General settings screen in wp-admin.
 
 == Changelog ==
+
+= 0.1.1 =
+* Fix: PostItems component filename case, so the plugin builds on case-sensitive systems.
+* Added screenshots and plugin directory assets.
 
 = 0.1.0 =
 * Initial release.
 
 == Upgrade Notice ==
+
+= 0.1.1 =
+Build fix and new screenshots.
 
 = 0.1.0 =
 First public release of TrueCommunity.
