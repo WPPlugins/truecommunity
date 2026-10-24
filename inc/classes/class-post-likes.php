@@ -1163,4 +1163,110 @@ class Post_Likes extends WP_REST_Controller {
 			}
 		}
 	}
+
+	/**
+	 * Batch-load the data get_likers_meta() reads for many posts or comments.
+	 *
+	 * Fills the same cache keys the single-item queries use, so a list response
+	 * runs a few queries in total instead of several per item.
+	 *
+	 * @param int[]  $post_ids Post or comment IDs.
+	 * @param string $type     'post' or 'comment'.
+	 * @return void
+	 */
+	public function prime_likers_meta( array $post_ids, string $type = 'post' ): void {
+		global $wpdb;
+
+		$like_table  = $wpdb->prefix . 'compro_post_likes';
+		$count_table = $wpdb->prefix . 'compro_post_likes_count';
+		$user_id     = get_current_user_id();
+		$recent      = 3;
+		$per_page    = (int) $this->likers_per_page;
+
+		$count_parts = function ( $id ) use ( $type ) {
+			return array( $id, $type );
+		};
+		$ids = compro_cache_missing_ids( 'Post_Likes::get_like_count', $post_ids, $count_parts );
+		if ( empty( $ids ) ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin custom table; results are stored in the object cache by compro_cache_prime().
+		$counts = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT post_id, count FROM %i WHERE type = %s AND post_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')',
+				array_merge( array( $count_table, $type ), $ids )
+			)
+		);
+		$values = array();
+		foreach ( (array) $counts as $row ) {
+			$values[ (int) $row->post_id ] = $row->count;
+		}
+		compro_cache_prime( 'Post_Likes::get_like_count', $ids, $values, $count_parts );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin custom table; results are stored in the object cache by compro_cache_prime().
+		$liked = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT * FROM %i WHERE user_id = %d AND type = %s AND post_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')',
+				array_merge( array( $like_table, $user_id, $type ), $ids )
+			)
+		);
+		$values = array();
+		foreach ( (array) $liked as $row ) {
+			if ( ! isset( $values[ (int) $row->post_id ] ) ) {
+				$values[ (int) $row->post_id ] = $row;
+			}
+		}
+		compro_cache_prime(
+			'Post_Likes::is_post_liked',
+			$ids,
+			$values,
+			function ( $id ) use ( $user_id, $type ) {
+				return array( $id, $user_id, $type );
+			}
+		);
+
+		// One query fills both the recent-likers list and the first likers page.
+		$limit   = max( $recent, $per_page );
+		$grouped = compro_cache_top_rows_per_post(
+			function ( $id ) use ( $wpdb, $like_table, $type, $limit ) {
+				return $wpdb->prepare(
+					'SELECT id, user_id, post_id FROM %i WHERE post_id = %d AND type = %s ORDER BY created_at DESC LIMIT %d',
+					$like_table,
+					$id,
+					$type,
+					$limit
+				);
+			},
+			$ids
+		);
+
+		$user_ids = array();
+		foreach ( $grouped as $post_id => $rows ) {
+			foreach ( $rows as $row ) {
+				$user_ids[] = (int) $row->user_id;
+				unset( $row->post_id );
+			}
+		}
+
+		foreach ( array_unique( array( $recent, $per_page ) ) as $size ) {
+			$values = array();
+			foreach ( $grouped as $post_id => $rows ) {
+				$values[ $post_id ] = array_slice( $rows, 0, $size );
+			}
+			compro_cache_prime(
+				'Post_Likes::query_build:2',
+				$ids,
+				$values,
+				function ( $id ) use ( $type, $size ) {
+					return array( $id, $type, $size );
+				},
+				array()
+			);
+		}
+
+		if ( $user_ids ) {
+			cache_users( array_unique( $user_ids ) );
+		}
+	}
 }

@@ -8,6 +8,7 @@
 namespace Compro\Classes;
 
 use Compro\Traits\Singleton;
+use Compro\Traits\Stories\Fulltext_Search;
 use WP_REST_Controller;
 use WP_REST_Server;
 use WP_REST_Request;
@@ -32,6 +33,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Stories extends WP_REST_Controller {
 
 	use Singleton;
+	use Fulltext_Search;
 
 	/**
 	 * The namespace of this controller's route.
@@ -96,6 +98,9 @@ class Stories extends WP_REST_Controller {
 		
 		// Register REST API routes
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+
+		// Full-text search index for stories and their comments.
+		$this->setup_search_index_hooks();
 	}
 
 	/**
@@ -947,6 +952,11 @@ class Stories extends WP_REST_Controller {
 		$search_content = isset( $request['search_content'] ) ? rest_sanitize_boolean( $request['search_content'] ) : false;
 		$search_comment = isset( $request['search_comment'] ) ? rest_sanitize_boolean( $request['search_comment'] ) : false;
 
+		$too_short = $this->search_index_validate_query( $search );
+		if ( $too_short ) {
+			return $too_short;
+		}
+
 		// If all search options are false, default to searching in title
 		if ( ! $search_title && ! $search_content && ! $search_comment ) {
 			$search_title = true;
@@ -1006,12 +1016,14 @@ class Stories extends WP_REST_Controller {
 		$post_type = compro_clamp_story_post_type( isset( $args['post_type'] ) ? $args['post_type'] : '', 'stories', 'compro-stories' );
 
 		if ( $author ) {
-			if ( is_numeric( $author ) ) {
+			// Usernames may be numeric, so resolve the name first and fall back to an ID.
+			$author_id = compro_get_author_to_user_id( (string) $author );
+			if ( ! $author_id && is_numeric( $author ) && get_userdata( absint( $author ) ) ) {
 				$author_id = absint( $author );
-			} else {
-				$author_id = compro_get_author_to_user_id( $author );
 			}
 		}
+
+		$has_search = ! empty( $search ) && ( $search_title || $search_content || $search_comment );
 
 		// Store search parameters for filter methods
 		$this->current_search_query = $search;
@@ -1030,8 +1042,11 @@ class Stories extends WP_REST_Controller {
 
 		if ( $author_id ) {
 			$query_args['author'] = $author_id;
+		} elseif ( $author ) {
+			// An unknown author must match nothing, not every story.
+			$query_args['post__in'] = array( 0 );
 		}
-		
+
 		// If last_item_id is provided, use WordPress filter to add custom WHERE clause
 		if ( ! empty( $last_item_id ) && $last_item_id > 0 ) {
 			// Store last_item_id in query args for the filter to access
@@ -1056,15 +1071,9 @@ class Stories extends WP_REST_Controller {
 		}
 
 		// Add search filters if search query exists and at least one search option is selected
-		if ( ! empty( $search ) && ( $search_title || $search_content || $search_comment ) ) {
-			// Add comments JOIN if searching in comments
-			if ( $search_comment ) {
-				add_filter( 'posts_join', array( $this, 'filter_posts_join_search' ) );
-			}
-			// Add search WHERE conditions with relevance-based matching
+		if ( $has_search ) {
+			// Search keeps the ID DESC order, so the last_item_id cursor stays valid.
 			add_filter( 'posts_where', array( $this, 'filter_posts_where_search' ) );
-			// Add relevance-based ordering
-			add_filter( 'posts_orderby', array( $this, 'filter_posts_orderby_search' ), 20 );
 		}
 
 		// Execute query with visibility filters
@@ -1090,12 +1099,8 @@ class Stories extends WP_REST_Controller {
 		}
 
 		// Remove search filters if they were added
-		if ( ! empty( $search ) && ( $search_title || $search_content || $search_comment ) ) {
-			if ( $search_comment ) {
-				remove_filter( 'posts_join', array( $this, 'filter_posts_join_search' ) );
-			}
+		if ( $has_search ) {
 			remove_filter( 'posts_where', array( $this, 'filter_posts_where_search' ) );
-			remove_filter( 'posts_orderby', array( $this, 'filter_posts_orderby_search' ), 20 );
 		}
 
 		return $query;
@@ -1189,6 +1194,12 @@ class Stories extends WP_REST_Controller {
 		$author = isset( $request['author'] ) ? sanitize_text_field( $request['author'] ) : false;
 		$post_type = compro_clamp_story_post_type( isset( $request['post_type'] ) ? $request['post_type'] : '', 'stories', 'compro-stories' );
 
+		// A query with no word long enough would scan every story, so it is rejected.
+		$too_short = $this->search_index_validate_query( $search );
+		if ( $too_short ) {
+			return $too_short;
+		}
+
 		// If all search options are false, default to searching in title
 		if ( ! $search_title && ! $search_content && ! $search_comment ) {
 			$search_title = true;
@@ -1212,6 +1223,7 @@ class Stories extends WP_REST_Controller {
 		$posts = $this->get_without_sticky_posts( $per_page, $query_args );
 		$data = array();
 
+		$this->prime_items_for_response( $posts );
 		foreach ( $posts as $post ) {
 			$item = $this->prepare_item_for_response( $post, $request );
 			$data[] = $this->prepare_response_for_collection( $item );
@@ -1287,6 +1299,7 @@ class Stories extends WP_REST_Controller {
 		) );
 
 		$data = array();
+		$this->prime_items_for_response( $posts );
 		foreach ( $posts as $post ) {
 			$item = $this->prepare_item_for_response( $post, $request );
 			$data[] = $this->prepare_response_for_collection( $item );
@@ -1476,22 +1489,27 @@ class Stories extends WP_REST_Controller {
 	}
 
 	/**
-	 * Filter posts JOIN clause to add comments table for search.
+	 * SQL that is true when an approved comment on the post matches the pattern.
 	 *
-	 * @param string $join The JOIN clause of the query.
-	 * @return string Modified JOIN clause.
+	 * A subquery instead of a JOIN, so a post with many comments is returned once.
+	 *
+	 * @param string $operator SQL comparison operator ('=' or 'LIKE').
+	 * @param string $pattern  Value to compare against.
+	 * @return string Prepared SQL condition.
 	 */
-	public function filter_posts_join_search( $join ) {
+	private function comment_match_sql( string $operator, string $pattern ): string {
 		global $wpdb;
 
-		// Join comments table for comment search
-		$join .= " LEFT JOIN {$wpdb->comments} AS sc ON {$wpdb->posts}.ID = sc.comment_post_ID AND sc.comment_approved = '1'";
+		$operator = 'LIKE' === $operator ? 'LIKE' : '=';
 
-		return $join;
+		return $wpdb->prepare(
+			"EXISTS ( SELECT 1 FROM {$wpdb->comments} AS sc WHERE sc.comment_post_ID = {$wpdb->posts}.ID AND sc.comment_approved = '1' AND sc.comment_content {$operator} %s )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Operator is whitelisted above.
+			$pattern
+		);
 	}
 
 	/**
-	 * Filter posts WHERE clause to add search conditions with relevance-based matching.
+	 * Filter posts WHERE clause to add search conditions.
 	 *
 	 * @param string $where The WHERE clause of the query.
 	 * @return string Modified WHERE clause.
@@ -1509,8 +1527,15 @@ class Stories extends WP_REST_Controller {
 			return $where;
 		}
 
-		// Split search query into words for better matching
-		$words = array_filter( array_map( 'trim', explode( ' ', $search_query ) ) );
+		// Answer from the full-text index once it is built; until then the LIKE search below runs.
+		$fields    = array_keys( array_filter( array( 'title' => $search_title, 'content' => $search_content, 'comment' => $search_comment ) ) );
+		$index_sql = $this->search_index_where_sql( (string) $search_query, $fields, "{$wpdb->posts}.ID" );
+		if ( null !== $index_sql ) {
+			return $where . " AND ( {$index_sql} )";
+		}
+
+		// Split search query into words; words below the minimum length are ignored
+		$words = $this->search_index_terms( (string) $search_query );
 		if ( empty( $words ) ) {
 			return $where;
 		}
@@ -1536,7 +1561,7 @@ class Stories extends WP_REST_Controller {
 
 			// Search in comments
 			if ( $search_comment ) {
-				$word_conditions[] = $wpdb->prepare( "sc.comment_content LIKE %s", $word_pattern );
+				$word_conditions[] = $this->comment_match_sql( 'LIKE', $word_pattern );
 			}
 
 			// At least one field must match this word (OR within word)
@@ -1554,92 +1579,27 @@ class Stories extends WP_REST_Controller {
 	}
 
 	/**
-	 * Filter posts ORDER BY clause to order by relevance when searching.
+	 * Filter posts ORDER BY clause for search.
+	 *
+	 * @deprecated Search results keep the ID DESC order; kept so external callbacks do not break.
 	 *
 	 * @param string $orderby The ORDER BY clause of the query.
-	 * @return string Modified ORDER BY clause.
+	 * @return string Unchanged ORDER BY clause.
 	 */
 	public function filter_posts_orderby_search( $orderby ) {
-		global $wpdb;
-
-		$search_query = $this->current_search_query;
-		$search_title = $this->current_search_title;
-		$search_content = $this->current_search_content;
-		$search_comment = $this->current_search_comment;
-
-		if ( empty( $search_query ) || ( ! $search_title && ! $search_content && ! $search_comment ) ) {
-			return $orderby;
-		}
-
-		// Split search query into words
-		$words = array_filter( array_map( 'trim', explode( ' ', $search_query ) ) );
-		if ( empty( $words ) ) {
-			return $orderby;
-		}
-
-		// Build relevance score calculation
-		$relevance_parts = array();
-
-		foreach ( $words as $word ) {
-			$escaped_word = $wpdb->esc_like( $word );
-			$exact_pattern = $escaped_word;
-			$starts_with_pattern = $escaped_word . '%';
-			$contains_pattern = '%' . $escaped_word . '%';
-
-			// Title matches - tiered scoring for better relevance
-			if ( $search_title ) {
-				$relevance_parts[] = $wpdb->prepare(
-					"CASE 
-						WHEN {$wpdb->posts}.post_title = %s THEN 30
-						WHEN {$wpdb->posts}.post_title LIKE %s THEN 20
-						WHEN {$wpdb->posts}.post_title LIKE %s THEN 10
-						ELSE 0 
-					END",
-					$exact_pattern,
-					$starts_with_pattern,
-					$contains_pattern
-				);
-			}
-
-			// Content matches - tiered scoring for better relevance
-			if ( $search_content ) {
-				$relevance_parts[] = $wpdb->prepare(
-					"CASE 
-						WHEN {$wpdb->posts}.post_content = %s THEN 15
-						WHEN {$wpdb->posts}.post_content LIKE %s THEN 10
-						WHEN {$wpdb->posts}.post_content LIKE %s THEN 5
-						ELSE 0 
-					END",
-					$exact_pattern,
-					$starts_with_pattern,
-					$contains_pattern
-				);
-			}
-
-			// Comment matches - tiered scoring for better relevance
-			if ( $search_comment ) {
-				$relevance_parts[] = $wpdb->prepare(
-					"CASE 
-						WHEN sc.comment_content = %s THEN 6
-						WHEN sc.comment_content LIKE %s THEN 4
-						WHEN sc.comment_content LIKE %s THEN 2
-						ELSE 0 
-					END",
-					$exact_pattern,
-					$starts_with_pattern,
-					$contains_pattern
-				);
-			}
-		}
-
-		if ( ! empty( $relevance_parts ) ) {
-			$relevance_score = '(' . implode( ' + ', $relevance_parts ) . ')';
-			
-			// Order by relevance score DESC, then by existing orderby
-			$orderby = "{$relevance_score} DESC, " . $orderby;
-		}
-
 		return $orderby;
+	}
+
+	/**
+	 * Filter posts JOIN clause for comment search.
+	 *
+	 * @deprecated Comment search uses an EXISTS subquery; kept so external callbacks do not break.
+	 *
+	 * @param string $join The JOIN clause of the query.
+	 * @return string Unchanged JOIN clause.
+	 */
+	public function filter_posts_join_search( $join ) {
+		return $join;
 	}
 
 	/**
@@ -1813,16 +1773,18 @@ class Stories extends WP_REST_Controller {
 			$data['sticky_update'] = '';
 		}
 
-		// Get comment count
-		$comment_count = wp_count_comments( $post->ID );
-		$data['comment_count'] = $comment_count->approved;
+		// Approved count kept by core in the posts row; same value as wp_count_comments()->approved without its 5 queries.
+		$data['comment_count'] = (int) get_post_field( 'comment_count', $post->ID );
 
-		// Get 5 top-level comments and all their child comments from Post_Comment class
-		$comments_result = Post_Comment::get_instance()->get_formatted_comments( $post->ID, 0, 3 );
-		if ( ! is_wp_error( $comments_result ) && isset( $comments_result ) ) {
-			$data['comments'] = $comments_result;
-		} else {
-			$data['comments'] = array();
+		// Comment preview is opt-in (?include_comments=1); the UI loads comments from the post-comment endpoint.
+		$data['comments'] = array();
+		if ( ! empty( $request['include_comments'] ) && rest_sanitize_boolean( $request['include_comments'] ) ) {
+			// 3 top-level comments with a capped number of replies, so a huge thread cannot exhaust memory.
+			$preview_max_replies = (int) apply_filters( 'compro_story_preview_max_replies', 20, $post );
+			$comments_result     = Post_Comment::get_instance()->get_formatted_comments( $post->ID, 0, 3, max( 1, $preview_max_replies ) );
+			if ( ! is_wp_error( $comments_result ) ) {
+				$data['comments'] = $comments_result;
+			}
 		}
 
 		// Get sort preference data for current user
@@ -2683,8 +2645,18 @@ class Stories extends WP_REST_Controller {
 		$story_title        = get_the_title( $story_id );
 		$story_url          = $community_base_url . '/posts/' . $story_id;
 
+		$story            = get_post( $story_id );
+		$already_notified = $this->get_mention_notified_user_ids( $story_id );
+
 		foreach ( $mentioned_ids as $mentioned_user_id ) {
-			if ( (int) $mentioned_user_id === $actor_user_id ) {
+			$mentioned_user_id = (int) $mentioned_user_id;
+
+			// Skip the author, anyone already told on an earlier save, and anyone who cannot see the story.
+			if ( $mentioned_user_id === $actor_user_id || in_array( $mentioned_user_id, $already_notified, true ) ) {
+				continue;
+			}
+
+			if ( ! $story || ! $this->user_can_view_story( $story, $mentioned_user_id ) ) {
 				continue;
 			}
 
@@ -3053,5 +3025,140 @@ class Stories extends WP_REST_Controller {
 		}
 
 		return Post_Access::get_instance()->check_request( (int) $post->ID );
+	}
+
+	/**
+	 * Whether a given user may see a story under its visibility setting.
+	 *
+	 * @param \WP_Post $post    Story post.
+	 * @param int      $user_id User ID.
+	 * @return bool
+	 */
+	protected function user_can_view_story( \WP_Post $post, int $user_id ): bool {
+		$author_id = (int) $post->post_author;
+
+		if ( $user_id <= 0 ) {
+			return false;
+		}
+
+		if ( $user_id === $author_id ) {
+			return true;
+		}
+
+		$visibility = get_post_meta( $post->ID, '_compro_post_visibility', true );
+		$visibility = is_numeric( $visibility ) ? (int) $visibility : compro_get_visibility_value( (string) $visibility );
+
+		if ( 2 === $visibility ) {
+			return false;
+		}
+
+		if ( 3 === $visibility ) {
+			return $this->has_approved_friendship( $author_id, $user_id );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Users who already received a mention notification for a story.
+	 *
+	 * @param int $story_id Story ID.
+	 * @return int[] User IDs.
+	 */
+	private function get_mention_notified_user_ids( int $story_id ): array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin custom table; must read fresh rows.
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT recipient_user_id FROM %i WHERE type = %s AND entity_type = %s AND entity_id = %d",
+				$wpdb->prefix . 'compro_notifications',
+				'mention',
+				'story',
+				$story_id
+			)
+		);
+
+		return array_map( 'intval', (array) $ids );
+	}
+
+	/**
+	 * Slug for this class's search index cron hook and options.
+	 *
+	 * @return string
+	 */
+	protected function search_index_slug(): string {
+		return 'stories';
+	}
+
+	/**
+	 * Stories and their comments are indexed for search.
+	 *
+	 * @return array<string, array>
+	 */
+	protected function search_index_sources(): array {
+		return array(
+			'story'         => array(
+				'kind'       => 'post',
+				'post_types' => compro_get_allowed_story_post_types( 'stories' ),
+			),
+			'story_comment' => array(
+				'kind'   => 'comment',
+				'parent' => 'story',
+			),
+		);
+	}
+
+	/**
+	 * Search fields of the stories feed (title, content, comment filters).
+	 *
+	 * @return array<string, array>
+	 */
+	protected function search_index_fields(): array {
+		return array(
+			'title'   => array( 'object_type' => 'story', 'column' => 'title', 'match' => 'object_id' ),
+			'content' => array( 'object_type' => 'story', 'column' => 'content', 'match' => 'object_id' ),
+			'comment' => array( 'object_type' => 'story_comment', 'column' => 'content', 'match' => 'parent_id' ),
+		);
+	}
+
+	/**
+	 * Batch-load what prepare_item_for_response() reads, before a list loop.
+	 *
+	 * @param WP_Post[] $posts Posts about to be prepared.
+	 * @return void
+	 */
+	public function prime_items_for_response( array $posts ): void {
+		if ( empty( $posts ) ) {
+			return;
+		}
+
+		$post_ids   = wp_list_pluck( $posts, 'ID' );
+		$author_ids = wp_list_pluck( $posts, 'post_author' );
+
+		update_postmeta_cache( $post_ids );
+
+		// Attachments, video posts and parent entities are read one by one later.
+		$related_ids = array();
+		foreach ( $post_ids as $post_id ) {
+			foreach ( array( '_compro_post_images', '_compro_post_video_ids' ) as $meta_key ) {
+				$ids = get_post_meta( $post_id, $meta_key, true );
+				if ( is_array( $ids ) ) {
+					$related_ids = array_merge( $related_ids, $ids );
+				}
+			}
+			$related_ids[] = get_post_meta( $post_id, '_compro_entity_id', true );
+		}
+		$related_ids = array_filter( array_unique( array_map( 'intval', $related_ids ) ) );
+		if ( $related_ids ) {
+			_prime_post_caches( $related_ids, false, true );
+		}
+
+		cache_users( array_unique( array_map( 'intval', $author_ids ) ) );
+
+		Post_Likes::get_instance()->prime_likers_meta( $post_ids, 'post' );
+		Post_Reactions::get_instance()->prime_meta( $post_ids, 'post' );
+		Post_Bookmark::get_instance()->prime_post_status( $post_ids );
+		Post_Sticky::get_instance()->prime_post_status( $post_ids );
 	}
 }

@@ -698,5 +698,52 @@ class Post_Bookmark extends WP_REST_Controller {
 		);
 		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
 	}
-}
 
+	/**
+	 * Batch-load the current user's bookmark status for many posts.
+	 *
+	 * Fills the cache keys read by is_post_bookmarked() and get_bookmark_updated_at().
+	 *
+	 * @param int[] $post_ids Post IDs.
+	 * @return void
+	 */
+	public function prime_post_status( array $post_ids ): void {
+		$user_id = get_current_user_id();
+		if ( ! $user_id ) {
+			return;
+		}
+
+		$parts = function ( $id ) use ( $user_id ) {
+			return array( $id, $user_id );
+		};
+		$ids = compro_cache_missing_ids( 'Post_Bookmark::is_post_bookmarked', $post_ids, $parts );
+		if ( empty( $ids ) ) {
+			return;
+		}
+
+		global $wpdb;
+
+		$table        = $wpdb->prefix . 'compro_post_bookmark';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin custom table; results are stored in the object cache by compro_cache_prime().
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT id, post_id, updated_at FROM %i WHERE user_id = %d AND post_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')',
+				array_merge( array( $table, $user_id ), $ids )
+			)
+		);
+
+		$found_ids  = array();
+		$updated_at = array();
+		foreach ( (array) $rows as $row ) {
+			$post_id = (int) $row->post_id;
+			if ( ! isset( $found_ids[ $post_id ] ) ) {
+				$found_ids[ $post_id ]  = $row->id;
+				$updated_at[ $post_id ] = $row->updated_at;
+			}
+		}
+
+		compro_cache_prime( 'Post_Bookmark::is_post_bookmarked', $ids, $found_ids, $parts );
+		compro_cache_prime( 'Post_Bookmark::get_bookmark_updated_at', $ids, $updated_at, $parts );
+	}
+}

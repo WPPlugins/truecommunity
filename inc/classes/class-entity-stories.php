@@ -1148,6 +1148,7 @@ class Entity_Stories extends WP_REST_Controller {
 		$posts = $this->get_without_sticky_posts( $per_page, $query_args );
 		$data = array();
 
+		Stories::get_instance()->prime_items_for_response( $posts );
 		foreach ( $posts as $post ) {
 			$item = $this->prepare_item_for_response( $post, $request );
 			$data[] = $this->prepare_response_for_collection( $item );
@@ -1226,6 +1227,7 @@ class Entity_Stories extends WP_REST_Controller {
 			'post_type'      => $story_post_type,
 		) );
 
+		Stories::get_instance()->prime_items_for_response( $posts );
 		foreach ( $posts as $post ) {
 			$item = $this->prepare_item_for_response( $post, $request );
 			$data[] = $this->prepare_response_for_collection( $item );

@@ -797,3 +797,71 @@ function compro_users_blocked_between( int $user_a, int $user_b ): bool {
 
 	return ! empty( $cached );
 }
+
+/**
+ * Return the IDs whose plugin cache entry is not stored yet.
+ *
+ * @param string   $name  Query name passed to compro_cache_key().
+ * @param int[]    $ids   Object IDs.
+ * @param callable $parts Maps an ID to the key parts used by the single-item query.
+ * @return int[]
+ */
+function compro_cache_missing_ids( string $name, array $ids, callable $parts ): array {
+	$missing = array();
+	foreach ( array_unique( array_map( 'intval', $ids ) ) as $id ) {
+		if ( $id <= 0 ) {
+			continue;
+		}
+		wp_cache_get( compro_cache_key( $name, $parts( $id ) ), COMPRO_CACHE_GROUP, false, $found );
+		if ( ! $found ) {
+			$missing[] = $id;
+		}
+	}
+
+	return $missing;
+}
+
+/**
+ * Store batch-loaded values under the same keys the single-item queries read.
+ *
+ * @param string   $name    Query name passed to compro_cache_key().
+ * @param int[]    $ids     Object IDs to store; IDs absent from $values get $default.
+ * @param array    $values  Values keyed by object ID.
+ * @param callable $parts   Maps an ID to the key parts used by the single-item query.
+ * @param mixed    $default Value the single-item query returns when no row matches.
+ * @return void
+ */
+function compro_cache_prime( string $name, array $ids, array $values, callable $parts, $default = null ): void {
+	foreach ( $ids as $id ) {
+		$value = array_key_exists( $id, $values ) ? $values[ $id ] : $default;
+		wp_cache_set( compro_cache_key( $name, $parts( $id ) ), $value, COMPRO_CACHE_GROUP );
+	}
+}
+
+/**
+ * Run one "latest N rows per post" query for many posts with UNION ALL.
+ *
+ * @param callable $build_sql Returns the prepared single-post query (selecting post_id, with LIMIT) for an ID.
+ * @param int[]    $ids       Post IDs.
+ * @return array Rows keyed by post ID, each a list of row objects in query order.
+ */
+function compro_cache_top_rows_per_post( callable $build_sql, array $ids ): array {
+	global $wpdb;
+
+	if ( empty( $ids ) ) {
+		return array();
+	}
+
+	$parts = array();
+	foreach ( $ids as $id ) {
+		$parts[] = '(' . $build_sql( (int) $id ) . ')';
+	}
+
+	$grouped = array();
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Each part is prepared by the caller; callers cache the results.
+	foreach ( (array) $wpdb->get_results( implode( ' UNION ALL ', $parts ) ) as $row ) {
+		$grouped[ (int) $row->post_id ][] = $row;
+	}
+
+	return $grouped;
+}

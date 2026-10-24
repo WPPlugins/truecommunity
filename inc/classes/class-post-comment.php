@@ -504,7 +504,10 @@ class Post_Comment extends WP_REST_Controller {
 		if ( ! empty( $last_comment_id ) && $last_comment_id > 0 ) {
 			// Store last_comment_id in query args for the filter to access
 			$query_args['last_comment_id'] = $last_comment_id;
-			
+
+			// Core builds the query cache key from default vars only, so the cursor must be part of cache_domain.
+			$query_args['cache_domain'] = 'compro_before_' . $last_comment_id;
+
 			// Add filter to modify the WHERE clause
 			add_filter( 'comments_clauses', array( $this, 'filter_comments_by_last_id' ), 10, 2 );
 		}
@@ -547,9 +550,10 @@ class Post_Comment extends WP_REST_Controller {
 	 * @param int $post_id Post ID.
 	 * @param int $last_comment_id Optional. Last comment ID for cursor-based pagination. If not provided, returns default comments in order.
 	 * @param int $per_page Number of comments per page (default: 20).
+	 * @param int $max_replies Optional. Most replies (all depths) to include; 0 means no limit.
 	 * @return array|WP_Error Array with 'comments', 'total', 'page', 'per_page', 'max_depth' on success, or WP_Error on failure.
 	 */
-	public function get_formatted_comments( int $post_id, int $last_item_id = 0, int $per_page = 20 ) {
+	public function get_formatted_comments( int $post_id, int $last_item_id = 0, int $per_page = 20, int $max_replies = 0 ) {
 		$last_comment_id = $last_item_id;
 		if ( ! $post_id ) {
 			return new \WP_Error(
@@ -594,36 +598,39 @@ class Post_Comment extends WP_REST_Controller {
 		$query_args = $this->build_comments_query_args( $post_id, $last_comment_id, $per_page, $sort_by, $sort );
 		$top_level_comments = get_comments( $query_args );
 
-		// Get all child comments for these top-level comments
-		$top_level_ids = wp_list_pluck( $top_level_comments, 'comment_ID' );
+		// Get descendants one level per query, stopping once $max_replies is reached
+		$parent_ids   = wp_list_pluck( $top_level_comments, 'comment_ID' );
 		$all_children = array();
-		
-		if ( ! empty( $top_level_ids ) ) {
-			// Get all descendants of these comments
-			$query_args_children = $this->build_comments_query_args( $post_id, 0, 0, $sort_by, $sort, array(
-				'parent__in' => $top_level_ids,
-			) );
-			$all_children = get_comments( $query_args_children );
-			
-			// Also get children of children recursively
-			$child_ids = wp_list_pluck( $all_children, 'comment_ID' );
-			while ( ! empty( $child_ids ) ) {
-				$query_args_next = $this->build_comments_query_args( $post_id, 0, 0, $sort_by, $sort, array(
-					'parent__in' => $child_ids,
-				) );
-				$next_level = get_comments( $query_args_next );
-				
-				if ( empty( $next_level ) ) {
-					break;
-				}
-				
-				$all_children = array_merge( $all_children, $next_level );
-				$child_ids = wp_list_pluck( $next_level, 'comment_ID' );
+		$remaining    = $max_replies > 0 ? $max_replies : -1;
+
+		while ( ! empty( $parent_ids ) && 0 !== $remaining ) {
+			$extra_args = array( 'parent__in' => $parent_ids );
+			if ( $remaining > 0 ) {
+				$extra_args['number'] = $remaining;
+			}
+			$level = get_comments( $this->build_comments_query_args( $post_id, 0, 0, $sort_by, $sort, $extra_args ) );
+
+			if ( empty( $level ) ) {
+				break;
+			}
+
+			$all_children = array_merge( $all_children, $level );
+			$parent_ids   = wp_list_pluck( $level, 'comment_ID' );
+			if ( $remaining > 0 ) {
+				$remaining = max( 0, $remaining - count( $level ) );
 			}
 		}
 
 		// Combine top-level and children into a flat list; client will handle nesting
 		$all_comments = array_merge( $top_level_comments, $all_children );
+
+		// Batch-load like/reaction data and authors instead of querying per comment
+		$comment_ids = array_map( 'intval', wp_list_pluck( $all_comments, 'comment_ID' ) );
+		if ( $comment_ids ) {
+			Post_Likes::get_instance()->prime_likers_meta( $comment_ids, 'comment' );
+			Post_Reactions::get_instance()->prime_meta( $comment_ids, 'comment' );
+			cache_users( array_unique( array_filter( array_map( 'intval', wp_list_pluck( $all_comments, 'user_id' ) ) ) ) );
+		}
 
 		$comments = array();
 		foreach ( $all_comments as $comment ) {

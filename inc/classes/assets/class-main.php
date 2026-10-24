@@ -213,6 +213,8 @@ class Main {
 			'logoutUrl'              => wp_logout_url( home_url() ),
 			'communitySlug'          => \Compro\Classes\Settings\Configuration::get_community_slug(),
 			'postsPerPage'           => \Compro\Classes\Settings\General::get_content_per_page(),
+			// Shortest story search word; the feed asks for more before sending the search.
+			'searchMinLength'        => \Compro\Classes\Stories::get_instance()->search_index_min_length(),
 			// Members follow the "Items Shown Per Page" setting, like the feed.
 			'membersPerPage'         => \Compro\Classes\Settings\General::get_content_per_page(),
 			// Groups and group/course member lists follow the "Items Shown Per Page" setting too.

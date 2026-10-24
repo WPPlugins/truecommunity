@@ -1784,4 +1784,125 @@ class Post_Reactions extends WP_REST_Controller {
 
 		return $return_array;
 	}
+
+	/**
+	 * Batch-load the data get_meta() reads for many posts or comments.
+	 *
+	 * Fills the same cache keys the single-item queries use, so a list response
+	 * runs a few queries in total instead of several per item.
+	 *
+	 * @param int[]  $post_ids Post or comment IDs.
+	 * @param string $type     'post' or 'comment'.
+	 * @return void
+	 */
+	public function prime_meta( array $post_ids, string $type = 'post' ): void {
+		global $wpdb;
+
+		$table_name = $wpdb->prefix . 'compro_post_reactions';
+		$user_id    = get_current_user_id();
+		$latest     = 3;
+
+		$type_parts = function ( $id ) use ( $type ) {
+			return array( $id, $type );
+		};
+		$user_parts = function ( $id ) use ( $user_id, $type ) {
+			return array( $id, $user_id, $type );
+		};
+
+		$ids = compro_cache_missing_ids( 'Post_Reactions::get_total_reaction_count', $post_ids, $type_parts );
+		if ( empty( $ids ) ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin custom table; results are stored in the object cache by compro_cache_prime().
+		$totals = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT post_id, COUNT(*) AS total, COUNT(DISTINCT user_id) AS users FROM %i WHERE type = %s AND post_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ') GROUP BY post_id',
+				array_merge( array( $table_name, $type ), $ids )
+			)
+		);
+		$total_values = array();
+		$user_values  = array();
+		foreach ( (array) $totals as $row ) {
+			$total_values[ (int) $row->post_id ] = $row->total;
+			$user_values[ (int) $row->post_id ]  = $row->users;
+		}
+		compro_cache_prime( 'Post_Reactions::get_total_reaction_count', $ids, $total_values, $type_parts, '0' );
+		compro_cache_prime( 'Post_Reactions::get_total_distinct_users', $ids, $user_values, $type_parts, '0' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin custom table; results are stored in the object cache by compro_cache_prime().
+		$emoji_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT post_id, emoji_id, emoji_native, emoji_name, emoji_unified, COUNT(*) AS count
+				FROM %i
+				WHERE type = %s AND post_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')
+				GROUP BY post_id, emoji_id, emoji_native, emoji_name, emoji_unified
+				HAVING count > 0
+				ORDER BY count DESC',
+				array_merge( array( $table_name, $type ), $ids )
+			)
+		);
+		$values = array();
+		foreach ( (array) $emoji_rows as $row ) {
+			$post_id = (int) $row->post_id;
+			unset( $row->post_id );
+			$values[ $post_id ][] = $row;
+		}
+		compro_cache_prime( 'Post_Reactions::get_reaction_counts', $ids, $values, $type_parts, array() );
+
+		$values = compro_cache_top_rows_per_post(
+			function ( $id ) use ( $wpdb, $table_name, $type, $latest ) {
+				return $wpdb->prepare(
+					'SELECT * FROM %i WHERE post_id = %d AND type = %s ORDER BY created_at DESC LIMIT %d',
+					$table_name,
+					$id,
+					$type,
+					$latest
+				);
+			},
+			$ids
+		);
+		compro_cache_prime(
+			'Post_Reactions::get_latest_emojis',
+			$ids,
+			$values,
+			function ( $id ) use ( $type, $latest ) {
+				return array( $id, $type, $latest );
+			},
+			array()
+		);
+
+		$reactor_ids = array();
+		foreach ( $values as $rows ) {
+			$reactor_ids = array_merge( $reactor_ids, wp_list_pluck( $rows, 'user_id' ) );
+		}
+		if ( $reactor_ids ) {
+			cache_users( array_unique( array_map( 'intval', $reactor_ids ) ) );
+		}
+
+		// Logged-out visitors never read the per-user keys.
+		if ( ! $user_id ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin custom table; results are stored in the object cache by compro_cache_prime().
+		$mine = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT * FROM %i WHERE user_id = %d AND type = %s AND post_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ') ORDER BY created_at DESC',
+				array_merge( array( $table_name, $user_id, $type ), $ids )
+			)
+		);
+		$values = array();
+		foreach ( (array) $mine as $row ) {
+			$values[ (int) $row->post_id ][] = $row;
+		}
+		$counts = array_map(
+			function ( $rows ) {
+				return (string) count( $rows );
+			},
+			$values
+		);
+		compro_cache_prime( 'Post_Reactions::get_current_user_emojis', $ids, $values, $user_parts, array() );
+		compro_cache_prime( 'Post_Reactions::get_user_reaction_count', $ids, $counts, $user_parts, '0' );
+	}
 }

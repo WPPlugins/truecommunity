@@ -53,6 +53,17 @@ function autoloader( string $class_name ) {
 		case 'traits':
 			$prefix    = 'trait-';
 			$directory = 'traits';
+
+			// Subdirectories, e.g. Compro\Traits\Stories\Trait_Name -> traits/stories/.
+			if ( count( $class_name_parts ) >= 4 ) {
+				$subdirectories = array_map(
+					function ( $part ) {
+						return strtolower( str_replace( '_', '-', $part ) );
+					},
+					array_slice( $class_name_parts, 2, -1 )
+				);
+				$directory     .= '/' . implode( '/', $subdirectories );
+			}
 			break;
 		default:
 			break;

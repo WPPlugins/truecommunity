@@ -743,11 +743,24 @@ class Courses extends WP_REST_Controller {
 			)
 		);
 
+		// GET /courses/{course_id} — single course for the mobile app.
 		// Update a single course: POST/PUT/PATCH /courses/{course_id}
 		register_rest_route(
 			$this->namespace,
 			'/' . $this->rest_base . '/(?P<course_id>\d+)',
 			array(
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_single_course' ),
+					'permission_callback' => array( $this, 'get_items_permissions_check' ),
+					'args'                => array(
+						'course_id' => array(
+							'type'              => 'integer',
+							'required'          => true,
+							'sanitize_callback' => 'absint',
+						),
+					),
+				),
 				array(
 					'methods'             => WP_REST_Server::EDITABLE,
 					'callback'            => array( $this, 'update_item' ),
@@ -1126,6 +1139,38 @@ class Courses extends WP_REST_Controller {
 	 * @param WP_REST_Request $request Full details about the request.
 	 * @return WP_REST_Response|WP_Error Response object on success, or WP_Error object on failure.
 	 */
+	/**
+	 * GET /courses/{course_id} — single course for the mobile app.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function get_single_course( $request ): \WP_REST_Response|\WP_Error {
+		$course_id = (int) $request->get_param( 'course_id' );
+
+		if ( get_current_user_id() && $this->is_current_user_blocked_from_course( $course_id ) ) {
+			return new \WP_Error(
+				'rest_course_blocked',
+				__( 'You have been blocked from this course.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		$post = get_post( $course_id );
+
+		if ( ! $post || 'compro-courses' !== $post->post_type || 'publish' !== $post->post_status ) {
+			return new \WP_Error(
+				'rest_course_not_found',
+				__( 'Course not found.', 'truecommunity' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		$item = $this->prepare_course_for_response( $post );
+
+		return rest_ensure_response( $item );
+	}
+
 	public function get_items( $request ) {
 		$default_per_page = defined( 'COMPRO_COURSES_PER_PAGE' ) ? \COMPRO_COURSES_PER_PAGE : 20;
 		$slug             = isset( $request['slug'] ) ? sanitize_title( $request['slug'] ) : '';

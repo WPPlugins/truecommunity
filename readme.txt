@@ -4,7 +4,7 @@ Tags: community, lms, courses, social network, groups
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 0.1.1
+Stable tag: 0.1.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -337,6 +337,20 @@ TrueCommunity does not call any external service on its own and sends nothing in
 
 == Changelog ==
 
+= 0.1.2 =
+* New: Faster search for posts and comments using a dedicated search index.
+* New: Existing posts are indexed in the background after the update; until that finishes, search works the old way.
+* New: Each search word needs at least 3 letters. Shorter searches show a message instead of running.
+* Improvement: The activity feed loads much faster, especially on communities with many likes, reactions and comments.
+* Improvement: Comments load faster on posts with many comments.
+* Improvement: Search results are shown newest first, so loading more results always continues in order.
+* Fix: Searching comments no longer shows the same post several times.
+* Fix: Filtering the feed by an author who does not exist showed every post; it now shows none.
+* Fix: Mention notifications now go only to members who can see the post, and are no longer sent again each time the post is edited.
+* Fix: "Load More Comments" kept showing the first comments again on sites that use an object cache (such as Redis or Memcached).
+* Fix: A post with a very large number of replies could slow down or break the feed.
+* Developer: The stories REST API no longer includes a comment preview in each post by default. Add `include_comments=1` to the request to get it. Preview replies are capped at 20 (filter: `compro_story_preview_max_replies`).
+
 = 0.1.1 =
 * Fix: PostItems component filename case, so the plugin builds on case-sensitive systems.
 * Added screenshots and plugin directory assets.
@@ -345,6 +359,9 @@ TrueCommunity does not call any external service on its own and sends nothing in
 * Initial release.
 
 == Upgrade Notice ==
+
+= 0.1.2 =
+Faster activity feed and search, plus fixes for comment loading and mention notifications.
 
 = 0.1.1 =
 Build fix and new screenshots.

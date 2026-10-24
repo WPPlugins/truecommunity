@@ -41,6 +41,7 @@ const COMPRO_UNINSTALL_TABLES = array(
 	'compro_quiz_options',
 	'compro_quiz_questions',
 	'compro_quiz_submissions',
+	'compro_search_index',
 	'compro_stories_visibility',
 	'compro_users',
 );
@@ -102,6 +103,7 @@ function compro_uninstall_site(): void {
 	// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 	wp_clear_scheduled_hook( 'compro_pull_users_to_compro_users' );
+	wp_clear_scheduled_hook( 'compro_search_index_backfill_stories' );
 	wp_cache_flush();
 }
 
