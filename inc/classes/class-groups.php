@@ -1429,6 +1429,10 @@ class Groups extends WP_REST_Controller {
 		if ( ! $user_id ) {
 			return false;
 		}
+		// Site administrators manage every group.
+		if ( user_can( $user_id, 'manage_options' ) ) {
+			return true;
+		}
 		global $wpdb;
 		$table  = $wpdb->prefix . 'compro_group_members';
 		$cache_key = compro_cache_key( 'Groups::is_user_group_admin', array( $group_id, $user_id ) );

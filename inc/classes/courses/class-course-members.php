@@ -131,7 +131,7 @@ trait Course_Members {
 			);
 		}
 		$user_id = get_current_user_id();
-		if ( $this->is_user_course_admin( $course_id, $user_id ) || $this->is_user_course_instructor( $course_id, $user_id ) ) {
+		if ( current_user_can( 'manage_options' ) || $this->is_user_course_admin( $course_id, $user_id ) || $this->is_user_course_instructor( $course_id, $user_id ) ) {
 			return true;
 		}
 		return new \WP_Error(
@@ -859,7 +859,7 @@ trait Course_Members {
 		}
 
 		$meta['totalusers']                 = $meta['total_items'];
-		$meta['current_user_can_manage']    = $this->is_user_course_admin( $course_id, $user_id );
+		$meta['current_user_can_manage']    = current_user_can( 'manage_options' ) || $this->is_user_course_admin( $course_id, $user_id );
 		$meta['current_user_is_instructor'] = ! $meta['current_user_can_manage'] && $this->is_user_course_instructor( $course_id, $user_id );
 
 		if ( 0 === $last_item_id && 'active' === $status ) {

@@ -23,16 +23,14 @@ jQuery( function( $ ) {
 		} );
 
 		wp.apiFetch( { url: data.saveUrl, method: 'POST', data: { modules: modules } } )
-			.then( function( res ) {
-				$.each( res.modules || {}, function( key, enabled ) {
-					$( '.compro-module-toggle[data-module="' + key + '"]' ).prop( 'checked', !! enabled );
-				} );
-				showNotice( 'success', data.i18n.saved );
+			.then( function() {
+				// Reload so menus and screens that depend on a module pick up the change.
+				var url = new URL( window.location.href );
+				url.searchParams.set( 'compro-saved', '1' );
+				window.location.replace( url.toString() );
 			} )
 			.catch( function( err ) {
 				showNotice( 'error', ( err && err.message ) ? err.message : data.i18n.error );
-			} )
-			.finally( function() {
 				$btn.prop( 'disabled', false );
 			} );
 	} );
@@ -40,4 +38,11 @@ jQuery( function( $ ) {
 	function showNotice( type, message ) {
 		$notice.html( '<div class="notice notice-' + type + ' inline"><p>' + message + '</p></div>' );
 	}
+} );
+
+// Reflect a toggle on its card straight away.
+jQuery( function( $ ) {
+	$( document ).on( 'change', '.compro-module-toggle', function() {
+		$( this ).closest( '.compro-module-card' ).toggleClass( 'is-active', $( this ).is( ':checked' ) );
+	} );
 } );

@@ -4,7 +4,7 @@ Tags: community, lms, courses, social network, groups
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 0.1.2
+Stable tag: 0.1.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -337,6 +337,16 @@ TrueCommunity does not call any external service on its own and sends nothing in
 
 == Changelog ==
 
+= 0.1.3 =
+* New: Dashboard page. The TrueCommunity menu now opens on a dashboard with member, story, group and course numbers, a 30-day activity chart compared with the 30 days before, waiting group and course join requests, course activity, top contributors, popular groups, recent stories, newest members and module status.
+* New: Dashboard sections follow the Modules settings. A module that is off is marked or hidden.
+* New: Lesson and topic completions are now saved with a date, so the dashboard can show course activity over time. Counting starts from this update.
+* New: Support for the upcoming TrueCommunity mobile app.
+* Improvement: The Modules page shows each module as a card with an icon, and reloads after saving so menus match the new settings.
+* Improvement: Site administrators can now manage and open every group and course, including private ones, without joining them.
+* Fix: Removing the last attachment from a comment while editing now works.
+* Developer: New hooks for the dashboard: `compro_dashboard_stats`, `compro_dashboard_charts` filters and `compro_dashboard_tiles` action.
+
 = 0.1.2 =
 * New: Faster search for posts and comments using a dedicated search index.
 * New: Existing posts are indexed in the background after the update; until that finishes, search works the old way.
@@ -359,6 +369,9 @@ TrueCommunity does not call any external service on its own and sends nothing in
 * Initial release.
 
 == Upgrade Notice ==
+
+= 0.1.3 =
+New Dashboard page with community numbers and activity, a card-style Modules page, and full group and course access for site administrators.
 
 = 0.1.2 =
 Faster activity feed and search, plus fixes for comment loading and mention notifications.

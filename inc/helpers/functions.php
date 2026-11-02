@@ -108,6 +108,10 @@ function compro_has_user_group_access_permission( int $group_id, int $user_id ):
 	if ( ! $user_id ) {
 		return false;
 	}
+	// Site administrators can access every group.
+	if ( user_can( $user_id, 'manage_options' ) ) {
+		return true;
+	}
 	global $wpdb;
 	$table  = $wpdb->prefix . 'compro_group_members';
 	$cache_key = compro_cache_key( 'compro_has_user_group_access_permission', array( $group_id, $user_id ) );

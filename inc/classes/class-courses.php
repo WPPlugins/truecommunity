@@ -35,6 +35,27 @@ class Courses extends WP_REST_Controller {
 	use Course_Notifications;
 
 	/**
+	 * Course meta holding how a member moves through the course.
+	 *
+	 * @var string
+	 */
+	const PROGRESSION_META = 'compro_course_progression';
+
+	/**
+	 * Linear: every step unlocks the next one, in order.
+	 *
+	 * @var string
+	 */
+	const PROGRESSION_LINEAR = 'linear';
+
+	/**
+	 * Free form: nothing is locked, a member picks any step at any time.
+	 *
+	 * @var string
+	 */
+	const PROGRESSION_FREE_FORM = 'free_form';
+
+	/**
 	 * REST namespace.
 	 *
 	 * @var string
@@ -1833,6 +1854,10 @@ class Courses extends WP_REST_Controller {
 		$user_id = get_current_user_id();
 		if ( ! $user_id ) {
 			return false;
+		}
+		// Site administrators manage every course.
+		if ( current_user_can( 'manage_options' ) ) {
+			return true;
 		}
 		global $wpdb;
 		$table = $wpdb->prefix . 'compro_course_members';

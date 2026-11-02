@@ -2533,26 +2533,7 @@ trait Course_Content {
 		);
 	}
 
-	/**
-	 * Course meta holding how a member moves through the course.
-	 *
-	 * @var string
-	 */
-	const PROGRESSION_META = 'compro_course_progression';
-
-	/**
-	 * Linear: every step unlocks the next one, in order.
-	 *
-	 * @var string
-	 */
-	const PROGRESSION_LINEAR = 'linear';
-
-	/**
-	 * Free form: nothing is locked, a member picks any step at any time.
-	 *
-	 * @var string
-	 */
-	const PROGRESSION_FREE_FORM = 'free_form';
+	// PROGRESSION_* constants live on the using class: traits cannot hold constants before PHP 8.2.
 
 	/**
 	 * How a course is progressed through. Linear unless a course opts out, so a

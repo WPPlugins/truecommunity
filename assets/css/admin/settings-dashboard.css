@@ -1,0 +1,362 @@
+.compro-dash {
+	--compro-ink: #1d2327;
+	--compro-text: #3c434a;
+	--compro-muted: #646970;
+	--compro-faint: #a7aaad;
+	--compro-line: #dfe0e3;
+	--compro-soft: #edeef0;
+	--compro-card: #fbfaf8;
+	--compro-bar: #2c3338;
+	--compro-up: #007a2c;
+	--compro-up-bg: #e7f6ec;
+	--compro-warn: #8a5a00;
+	--compro-warn-bg: #fcf3e3;
+	max-width: 1240px;
+	margin-top: 20px;
+	color: var( --compro-text );
+}
+.compro-dash p { margin: 0; }
+.compro-dash ul,
+.compro-dash ol { margin: 0; padding: 0; list-style: none; }
+.compro-dash li { margin: 0; }
+.compro-dash__strong { font-weight: 600; color: var( --compro-ink ); text-decoration: none; }
+a.compro-dash__strong:hover { text-decoration: underline; }
+.compro-dash__muted { font-size: 12.5px; line-height: 1.5; color: var( --compro-muted ); }
+.compro-dash__avatar { flex: 0 0 auto; border-radius: 50%; }
+.compro-dash__count { flex: 0 0 auto; padding: 1px 8px; font-size: 12px; font-weight: 600; color: var( --compro-ink ); background: var( --compro-soft ); border-radius: 999px; font-variant-numeric: tabular-nums; }
+.compro-dash__empty { padding: 20px 12px; font-size: 13px; text-align: center; color: var( --compro-muted ); background: var( --compro-soft ); border-radius: 10px; }
+
+/* Header */
+.compro-dash__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; margin-bottom: 24px; }
+.compro-dash__id { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.compro-dash__logo {
+	flex: 0 0 auto;
+	width: 52px;
+	height: 52px;
+	padding: 6px;
+	box-sizing: border-box;
+	object-fit: contain;
+	background: #fff;
+	border: 1px solid var( --compro-line );
+	border-radius: 14px;
+}
+.compro-dash__logo--empty { font-size: 26px; line-height: 38px; text-align: center; color: var( --compro-ink ); }
+.compro-dash__greeting { font-size: 13px; color: var( --compro-muted ); }
+.compro-dash__title { font-size: 24px; font-weight: 600; line-height: 1.3; letter-spacing: -.015em; color: var( --compro-ink ); }
+.compro-dash__header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.compro-dash__address {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 100%;
+	padding: 4px 4px 4px 12px;
+	background: var( --compro-card );
+	border: 1px solid var( --compro-line );
+	border-radius: 999px;
+}
+.compro-dash__address a { overflow: hidden; font-size: 12.5px; color: var( --compro-text ); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.compro-dash__address a:hover { color: var( --compro-ink ); text-decoration: underline; }
+.compro-dash__live { flex: 0 0 auto; width: 7px; height: 7px; background: #00a32a; border-radius: 50%; box-shadow: 0 0 0 3px rgba( 0, 163, 42, .15 ); }
+.compro-dash__copy {
+	display: inline-flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 10px;
+	font-size: 12px;
+	color: var( --compro-ink );
+	cursor: pointer;
+	background: var( --compro-soft );
+	border: 0;
+	border-radius: 999px;
+}
+.compro-dash__copy:hover,
+.compro-dash__copy:focus-visible { background: #ebebec; outline: none; }
+.compro-dash__copy .dashicons { font-size: 14px; width: 14px; height: 14px; }
+.compro-dash__btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 9px 16px;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.4;
+	color: #fff;
+	text-decoration: none;
+	background: var( --compro-ink );
+	border-radius: 999px;
+	transition: background .15s ease;
+}
+.compro-dash__btn:hover,
+.compro-dash__btn:focus { color: #fff; background: #000; }
+.compro-dash__btn .dashicons { font-size: 16px; width: 16px; height: 16px; }
+
+/* Bento grid */
+.compro-dash__bento { display: grid; grid-template-columns: repeat( 12, minmax( 0, 1fr ) ); gap: 16px; }
+.compro-dash__tile {
+	min-width: 0;
+	padding: 20px 22px;
+	background: var( --compro-card );
+	border: 1px solid var( --compro-line );
+	border-radius: 16px;
+}
+.compro-dash__tile h2 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; color: var( --compro-ink ); }
+.compro-dash__tile-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.compro-dash__tile-head a { font-size: 12.5px; font-weight: 500; color: var( --compro-muted ); text-decoration: none; }
+.compro-dash__tile-head a:hover { color: var( --compro-ink ); text-decoration: underline; }
+.compro-dash__kpi { grid-column: span 3; }
+.compro-dash__activity { grid-column: span 8; }
+.compro-dash__attention { grid-column: span 4; }
+.compro-dash__stories { grid-column: span 6; }
+.compro-dash__top,
+.compro-dash__people { grid-column: span 3; }
+.compro-dash__groups,
+.compro-dash__mods { grid-column: span 6; }
+.compro-dash__mods.is-wide { grid-column: span 12; }
+
+/* KPI */
+.compro-dash__kpi-head { display: flex; align-items: center; gap: 8px; }
+.compro-dash__kpi-icon { width: 28px; height: 28px; font-size: 16px; line-height: 28px; text-align: center; color: var( --compro-ink ); background: var( --compro-soft ); border-radius: 8px; }
+.compro-dash__kpi-label { flex: 1 1 auto; font-size: 13px; font-weight: 500; color: var( --compro-muted ); }
+.compro-dash__kpi-value { margin-top: 14px !important; font-size: 32px; font-weight: 600; line-height: 1.1; letter-spacing: -.02em; color: var( --compro-ink ); font-variant-numeric: tabular-nums; }
+.compro-dash__kpi-note { display: block; margin-top: 4px !important; font-size: 12.5px; color: var( --compro-muted ); text-decoration: none; }
+.compro-dash__kpi-note.is-warn { color: var( --compro-warn ); }
+a.compro-dash__kpi-note:hover { text-decoration: underline; }
+.compro-dash__kpi.is-off .compro-dash__kpi-value,
+.compro-dash__kpi.is-off .compro-dash__kpi-icon { color: var( --compro-faint ); }
+
+/* Activity chart */
+.compro-dash__activity .compro-dash__tile-head { flex-wrap: wrap; }
+.compro-dash__seg { display: inline-flex; max-width: 100%; padding: 3px; overflow-x: auto; background: var( --compro-soft ); border-radius: 999px; }
+.compro-dash__seg button { padding: 5px 14px; font-size: 12.5px; font-weight: 500; color: var( --compro-muted ); cursor: pointer; background: transparent; border: 0; border-radius: 999px; }
+.compro-dash__seg button:hover { color: var( --compro-ink ); }
+.compro-dash__seg button.is-active { color: var( --compro-ink ); background: var( --compro-card ); box-shadow: 0 1px 2px rgba( 0, 0, 0, .08 ); }
+.compro-dash__seg button:focus-visible { outline: 2px solid var( --compro-ink ); outline-offset: 1px; }
+.compro-dash__chart { display: none; }
+.compro-dash__chart.is-active { display: block; }
+.compro-dash__chart-total { margin-bottom: 14px !important; font-size: 13px; color: var( --compro-muted ); }
+.compro-dash__chart-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.compro-dash__chart-num { margin-right: 6px; font-size: 22px; font-weight: 600; color: var( --compro-ink ); font-variant-numeric: tabular-nums; }
+.compro-dash__plot { position: relative; }
+.compro-dash__plot svg { display: block; width: 100%; height: 200px; overflow: visible; }
+.compro-dash__grid { stroke: var( --compro-line ); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.compro-dash__axis { font-size: 11px; fill: var( --compro-faint ); }
+.compro-dash__bar path { fill: var( --compro-bar ); transition: opacity .12s ease; }
+.compro-dash__hit { fill: transparent; }
+.compro-dash__plot.is-hovering .compro-dash__bar path { opacity: .3; }
+.compro-dash__plot.is-hovering .compro-dash__bar.is-hover path { opacity: 1; }
+.compro-dash__xaxis { display: flex; justify-content: space-between; padding: 6px 0 0 32px; font-size: 11px; color: var( --compro-faint ); }
+.compro-dash__tip {
+	position: absolute;
+	z-index: 2;
+	padding: 6px 10px;
+	font-size: 12px;
+	line-height: 1.4;
+	white-space: nowrap;
+	color: #fff;
+	pointer-events: none;
+	background: var( --compro-ink );
+	border-radius: 8px;
+	transform: translate( -50%, calc( -100% - 8px ) );
+}
+.compro-dash__tip strong { display: block; font-size: 14px; }
+.compro-dash__table { margin-top: 12px; }
+.compro-dash__table summary { font-size: 12.5px; color: var( --compro-muted ); cursor: pointer; }
+.compro-dash__table table { width: 100%; margin-top: 8px; font-size: 12.5px; border-collapse: collapse; }
+.compro-dash__table th,
+.compro-dash__table td { padding: 5px 8px; text-align: left; border-bottom: 1px solid var( --compro-line ); }
+.compro-dash__table td:not( :first-child ),
+.compro-dash__table th:not( :first-child ) { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Attention */
+.compro-dash__alert { display: flex; align-items: center; gap: 12px; padding: 12px; background: var( --compro-warn-bg ); border-radius: 12px; }
+.compro-dash__alert-num { min-width: 36px; height: 36px; padding: 0 6px; box-sizing: border-box; font-size: 16px; font-weight: 700; line-height: 36px; text-align: center; color: var( --compro-warn ); background: var( --compro-card ); border-radius: 10px; }
+.compro-dash__list { margin: 8px 0 18px !important; }
+.compro-dash__list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 4px; font-size: 13px; }
+.compro-dash__list a { overflow: hidden; color: var( --compro-text ); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.compro-dash__list a:hover { color: var( --compro-ink ); text-decoration: underline; }
+.compro-dash__setup { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+.compro-dash__ring {
+	--compro-progress: 0;
+	position: relative;
+	flex: 0 0 auto;
+	display: grid;
+	place-items: center;
+	width: 52px;
+	height: 52px;
+	background: conic-gradient( var( --compro-ink ) calc( var( --compro-progress ) * 1% ), var( --compro-soft ) 0 );
+	border-radius: 50%;
+}
+.compro-dash__ring::before { content: ''; position: absolute; inset: 5px; background: var( --compro-card ); border-radius: 50%; }
+.compro-dash__ring span { position: relative; font-size: 12px; font-weight: 700; color: var( --compro-ink ); }
+.compro-dash__todo a { display: flex; align-items: center; gap: 10px; padding: 9px 10px; margin: 0 -10px; font-size: 13px; color: var( --compro-ink ); text-decoration: none; border-radius: 8px; }
+.compro-dash__todo a:hover { background: var( --compro-soft ); }
+.compro-dash__todo a span:nth-child( 2 ) { flex: 1 1 auto; }
+.compro-dash__todo .dashicons { font-size: 16px; width: 16px; height: 16px; color: var( --compro-faint ); }
+.compro-dash__todo-dot { flex: 0 0 auto; width: 8px; height: 8px; border: 1.5px solid var( --compro-faint ); border-radius: 50%; }
+.compro-dash__allclear { padding: 24px 8px; text-align: center; }
+.compro-dash__allclear .dashicons { font-size: 32px; width: 32px; height: 32px; margin-bottom: 8px; color: var( --compro-up ); }
+
+/* Learning and add-on tiles share a row; a lone tile takes the full width. */
+.compro-dash__duo { grid-column: span 12; display: grid; grid-template-columns: repeat( auto-fit, minmax( 360px, 1fr ) ); gap: 16px; }
+.compro-dash__duo:empty { display: none; }
+.compro-dash__duo .compro-dash__tile h2 { display: flex; align-items: center; gap: 8px; }
+.compro-dash__duo .compro-dash__tile h2 .dashicons { width: 28px; height: 28px; font-size: 16px; line-height: 28px; text-align: center; color: var( --compro-ink ); background: var( --compro-soft ); border-radius: 8px; }
+.compro-dash__minis { display: grid; grid-template-columns: repeat( 4, minmax( 0, 1fr ) ); gap: 1px; margin-bottom: 18px; overflow: hidden; background: var( --compro-line ); border: 1px solid var( --compro-line ); border-radius: 12px; }
+.compro-dash__minis > div { padding: 12px 14px; background: var( --compro-card ); }
+.compro-dash__mini-value { font-size: 20px; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; color: var( --compro-ink ); font-variant-numeric: tabular-nums; }
+.compro-dash__mini-value.is-warn { color: var( --compro-warn ); }
+.compro-dash__minis .compro-dash__muted { font-size: 12px; }
+a.compro-dash__mini-value { display: block; text-decoration: none; }
+a.compro-dash__mini-value:hover { text-decoration: underline; }
+.compro-dash__tile-foot { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 16px !important; padding-top: 14px; border-top: 1px solid var( --compro-line ); }
+.compro-dash__tile-foot a { font-size: 12.5px; font-weight: 500; color: var( --compro-muted ); text-decoration: none; }
+.compro-dash__tile-foot a:hover { color: var( --compro-ink ); text-decoration: underline; }
+.compro-dash__sub {margin-bottom: 8px !important; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var( --compro-faint ); }
+
+/* Stories */
+.compro-dash__feed li { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var( --compro-line ); }
+.compro-dash__feed li:first-child { padding-top: 0; border-top: 0; }
+.compro-dash__feed li:last-child { padding-bottom: 0; }
+.compro-dash__feed-body { flex: 1 1 auto; min-width: 0; }
+.compro-dash__feed-meta { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; margin-bottom: 2px !important; font-size: 13px; }
+.compro-dash__feed-text {
+	display: -webkit-box;
+	overflow: hidden;
+	font-size: 13px;
+	line-height: 1.55;
+	color: var( --compro-text );
+	text-decoration: none;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+}
+.compro-dash__feed-text:hover { color: var( --compro-ink ); text-decoration: underline; }
+
+/* Ranked lists */
+.compro-dash__rank li { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 13px; }
+.compro-dash__rank li:first-child { padding-top: 0; }
+.compro-dash__rank-n { flex: 0 0 auto; width: 14px; font-size: 12px; font-weight: 600; text-align: center; color: var( --compro-faint ); }
+.compro-dash__rank-name { flex: 1 1 auto; min-width: 0; overflow: hidden; font-weight: 500; color: var( --compro-ink ); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+a.compro-dash__rank-name:hover { text-decoration: underline; }
+
+/* Popular groups */
+.compro-dash__meter li { padding: 6px 0; }
+.compro-dash__meter-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 13px; }
+.compro-dash__meter-row a { overflow: hidden; font-weight: 500; color: var( --compro-ink ); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.compro-dash__meter-row a:hover { text-decoration: underline; }
+.compro-dash__meter-track { display: block; height: 6px; overflow: hidden; background: var( --compro-soft ); border-radius: 6px; }
+.compro-dash__meter-track span { display: block; height: 100%; background: var( --compro-bar ); border-radius: 6px; }
+
+/* Modules */
+.compro-dash__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.compro-dash__chips li { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px 7px 10px; font-size: 13px; font-weight: 500; color: var( --compro-ink ); background: var( --compro-soft ); border-radius: 999px; }
+.compro-dash__chips .dashicons { font-size: 16px; width: 16px; height: 16px; }
+.compro-dash__chips .is-on::after { content: ''; width: 6px; height: 6px; margin-left: 2px; background: #00a32a; border-radius: 50%; }
+.compro-dash__chips .is-off { color: var( --compro-faint ); background: transparent; border: 1px dashed var( --compro-line ); }
+
+@media ( max-width: 1280px ) {
+	.compro-dash__kpi { grid-column: span 6; }
+	.compro-dash__activity,
+	.compro-dash__attention,
+	.compro-dash__stories { grid-column: span 12; }
+	.compro-dash__top,
+	.compro-dash__people,
+	.compro-dash__groups,
+	.compro-dash__mods { grid-column: span 6; }
+}
+@media ( max-width: 782px ) {
+	.compro-dash { margin-top: 12px; }
+	.compro-dash__title { font-size: 20px; }
+	.compro-dash__header-actions,
+	.compro-dash__address { width: 100%; }
+	.compro-dash__address a { flex: 1 1 auto; }
+	.compro-dash__btn { flex: 1 1 auto; justify-content: center; }
+	.compro-dash__bento { gap: 12px; }
+	.compro-dash__tile { padding: 16px; border-radius: 14px; }
+	.compro-dash__top,
+	.compro-dash__people,
+	.compro-dash__groups,
+	.compro-dash__mods { grid-column: span 12; }
+
+	.compro-dash__duo { grid-template-columns: 1fr; gap: 12px; }
+	.compro-dash__seg button { padding: 5px 10px; }
+	.compro-dash__minis { grid-template-columns: repeat( 2, minmax( 0, 1fr ) ); }
+	.compro-dash__kpi-value { font-size: 26px; }
+	.compro-dash__plot svg { height: 160px; }
+}
+@media ( max-width: 480px ) {
+	.compro-dash__kpi { grid-column: span 12; }
+}
+
+/* Soft tints: each area carries its own pastel so the page is not all white. */
+.compro-dash__kpi.is-members { --tint: #eef6f1; --tint-line: #d5e8dc; --accent: #2f7a55; }
+.compro-dash__kpi.is-stories { --tint: #fdf1ea; --tint-line: #f3dacb; --accent: #b4572d; }
+.compro-dash__kpi.is-groups { --tint: #f3effa; --tint-line: #e0d7f0; --accent: #6b4fa8; }
+.compro-dash__kpi.is-courses,
+.compro-dash__learning { --tint: #fbf5e6; --tint-line: #efe2bf; --accent: #946512; }
+.compro-dash__kpi[class*="is-"]:not( .is-off ) { background: var( --tint, var( --compro-card ) ); border-color: var( --tint-line, var( --compro-line ) ); }
+.compro-dash__kpi:not( .is-off ) .compro-dash__kpi-icon { color: var( --accent, var( --compro-ink ) ); background: rgba( 255, 255, 255, .75 ); }
+
+/* Learning: faint tinted header band, accent icon and bars. */
+.compro-dash__learning { background: linear-gradient( 180deg, var( --tint ) 0, var( --compro-card ) 120px ); border-color: var( --tint-line ); }
+.compro-dash__learning .compro-dash__tile-head h2 .dashicons { color: var( --accent ); background: rgba( 255, 255, 255, .8 ); }
+.compro-dash__learning .compro-dash__minis { background: var( --tint-line ); border-color: var( --tint-line ); }
+.compro-dash__learning .compro-dash__meter-track { background: var( --tint ); }
+.compro-dash__learning .compro-dash__meter-track span { background: var( --accent ); }
+
+/* Activity chart and the remaining neutral tiles pick up a warm wash. */
+.compro-dash__activity { background: linear-gradient( 180deg, #f4f3f9 0, var( --compro-card ) 140px ); }
+.compro-dash__bar path { fill: #4b4f8a; }
+.compro-dash__groups .compro-dash__meter-track span { background: #6b4fa8; }
+.compro-dash__groups .compro-dash__meter-track { background: #f3effa; }
+.compro-dash__chips .is-on { background: #eef6f1; }
+
+/* Activity chart: period comparison and busiest day. */
+.compro-dash__change { display: inline-block; margin-left: 8px; padding: 2px 8px; font-size: 11.5px; font-weight: 600; white-space: nowrap; color: var( --compro-muted ); background: var( --compro-soft ); border-radius: 999px; }
+.compro-dash__change.is-up { color: var( --compro-up ); background: var( --compro-up-bg ); }
+.compro-dash__change.is-down { color: var( --compro-warn ); background: var( --compro-warn-bg ); }
+.compro-dash__busiest { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 14px !important; font-size: 12.5px; font-weight: 500; color: var( --compro-text ); }
+.compro-dash__busiest .dashicons { width: 16px; height: 16px; font-size: 16px; color: var( --compro-muted ); }
+.compro-dash__chart-label { margin-bottom: 8px !important; font-size: 13px; font-weight: 600; color: var( --compro-ink ); }
+.compro-dash__periods { display: flex; flex-wrap: wrap; gap: 8px 32px; }
+.compro-dash__period { display: grid; gap: 2px; }
+.compro-dash__period-name { font-size: 12px; font-weight: 500; color: var( --compro-muted ); }
+.compro-dash__period-dates { font-size: 11.5px; color: var( --compro-faint ); }
+.compro-dash__period .compro-dash__chart-num { margin: 0; }
+.compro-dash__period.is-prev { padding-left: 32px; border-left: 1px solid var( --compro-line ); }
+.compro-dash__period.is-prev .compro-dash__chart-num { color: var( --compro-muted ); }
+p.compro-dash__change { margin: 10px 0 0 !important; }
+.compro-dash__busiest { align-items: flex-start; }
+.compro-dash__busiest small { display: block; font-size: 11.5px; font-weight: 400; color: var( --compro-faint ); }
+
+/* Learning: most active courses. */
+.compro-dash__active-courses { margin-bottom: 18px !important; }
+.compro-dash__active-courses .compro-dash__muted { margin: 0 0 4px !important; font-size: 12px; }
+
+/* Long request lists scroll inside the attention tile. */
+.compro-dash__attention .compro-dash__list { max-height: 172px; overflow-y: auto; padding-right: 4px; }
+.compro-dash__scroll-hint { margin: 6px 0 14px !important; font-size: 11.5px; color: var( --compro-faint ); }
+.compro-dash__sub-note { margin: -4px 0 10px !important; font-size: 12px; color: var( --compro-muted ); }
+
+/* Popular groups: members / posts panels. */
+.compro-dash__group-panel { display: none; }
+.compro-dash__group-panel.is-active { display: block; }
+
+/* Learning: ranked lists with the bar as a soft fill behind each row. */
+.compro-dash__learning { --fill: rgba( 148, 101, 18, .1 ); }
+.compro-dash__learning .compro-dash__sub { margin: 26px 0 2px !important; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var( --compro-ink ); }
+.compro-dash__learning .compro-dash__tile-head + .compro-dash__sub { margin-top: 0 !important; }
+.compro-dash__learning .compro-dash__sub-note { margin: 0 0 8px !important; font-size: 12px; color: var( --compro-faint ); }
+.compro-dash__learning .compro-dash__sub + .compro-dash__meter { margin-top: 8px !important; }
+.compro-dash__learning .compro-dash__meter { display: grid; gap: 4px; margin-bottom: 0 !important; }
+.compro-dash__learning .compro-dash__meter li { position: relative; z-index: 0; padding: 8px 10px; }
+.compro-dash__learning .compro-dash__meter-track { position: absolute; inset: 0; z-index: -1; height: auto; background: transparent !important; border-radius: 8px; }
+.compro-dash__learning .compro-dash__meter-track span { min-width: 6px; background: var( --fill ) !important; border-radius: 8px; }
+.compro-dash__learning .compro-dash__meter-row { margin-bottom: 0; }
+.compro-dash__learning .compro-dash__meter li .compro-dash__muted { margin: 1px 0 0 !important; }
+.compro-dash__learning .compro-dash__count { padding: 0; font-size: 13px; color: var( --compro-ink ); background: none; }
+/* Each list is its own section: divider above, accent marker before the heading. */
+.compro-dash__learning .compro-dash__sub { display: flex; align-items: center; gap: 8px; margin-top: 22px !important; padding-top: 20px; font-size: 13px; border-top: 1px solid var( --tint-line ); }
+.compro-dash__learning .compro-dash__sub::before { content: ''; flex: 0 0 auto; width: 3px; height: 14px; background: var( --accent ); border-radius: 2px; }
+.compro-dash__learning .compro-dash__tile-head + .compro-dash__sub { padding-top: 0; border-top: 0; }
+.compro-dash__learning .compro-dash__sub-note { padding-left: 11px; }

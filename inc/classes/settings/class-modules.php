@@ -311,39 +311,40 @@ class Modules {
 		$modules = self::get_modules();
 
 		?>
-		<div class="wrap compro-settings">
+		<div class="wrap compro-settings compro-settings--modules">
 			<h1><?php esc_html_e( 'Modules', 'truecommunity' ); ?></h1>
 
-			<form id="compro-modules-form" class="compro-settings__card">
-				<div class="compro-settings__header">
-					<h2><?php esc_html_e( 'Community Modules', 'truecommunity' ); ?></h2>
-					<p><?php esc_html_e( 'Turn individual community features on or off.', 'truecommunity' ); ?></p>
-				</div>
+			<p class="compro-modules__intro"><?php esc_html_e( 'Turn individual community features on or off.', 'truecommunity' ); ?></p>
 
-				<div id="compro-modules-notice" class="compro-settings__notice"></div>
+			<form id="compro-modules-form" class="compro-modules">
+				<div id="compro-modules-notice" class="compro-modules__notice"><?php if ( isset( $_GET['compro-saved'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only flag. ?><div class="notice notice-success inline"><p><?php esc_html_e( 'Settings saved successfully.', 'truecommunity' ); ?></p></div><?php endif; ?></div>
 
-				<div class="compro-settings__body">
+				<div class="compro-modules__grid">
 					<?php foreach ( self::module_definitions() as $key => $def ) : ?>
-						<div class="compro-settings__row">
-							<div class="compro-settings__label">
-								<label for="compro-module-<?php echo esc_attr( $key ); ?>"><?php echo esc_html( $def[0] ); ?></label>
-								<p class="description"><?php echo esc_html( $def[1] ); ?></p>
+						<?php
+						$enabled = ! empty( $modules[ $key ] );
+						$icon    = ! empty( $def[2] ) ? $def[2] : ( self::module_icons()[ $key ] ?? 'dashicons-admin-plugins' );
+						$field   = 'compro-module-' . $key;
+						?>
+						<div class="compro-module-card<?php echo $enabled ? ' is-active' : ''; ?>">
+							<span class="compro-module-card__icon dashicons <?php echo esc_attr( $icon ); ?>" aria-hidden="true"></span>
+							<div class="compro-module-card__body">
+								<label class="compro-module-card__title" for="<?php echo esc_attr( $field ); ?>"><?php echo esc_html( $def[0] ); ?></label>
+								<p class="compro-module-card__desc"><?php echo esc_html( $def[1] ); ?></p>
 							</div>
-							<div class="compro-settings__control">
-								<label class="compro-toggle">
-									<input type="checkbox"
-									       id="compro-module-<?php echo esc_attr( $key ); ?>"
-									       class="compro-module-toggle"
-									       data-module="<?php echo esc_attr( $key ); ?>"
-									       <?php checked( ! empty( $modules[ $key ] ) ); ?> />
-									<span class="compro-toggle__slider"></span>
-								</label>
-							</div>
+							<label class="compro-toggle">
+								<input type="checkbox"
+								       id="<?php echo esc_attr( $field ); ?>"
+								       class="compro-module-toggle"
+								       data-module="<?php echo esc_attr( $key ); ?>"
+								       <?php checked( $enabled ); ?> />
+								<span class="compro-toggle__slider"></span>
+							</label>
 						</div>
 					<?php endforeach; ?>
 				</div>
 
-				<div class="compro-settings__footer">
+				<div class="compro-modules__footer">
 					<button type="submit" id="compro-modules-save" class="button button-primary button-large">
 						<?php esc_html_e( 'Save Changes', 'truecommunity' ); ?>
 					</button>
@@ -353,4 +354,18 @@ class Modules {
 		<?php
 	}
 
+	/**
+	 * Default dashicon per module; an add-on can pass its own as the third definition item.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function module_icons(): array {
+		return array(
+			'stories'       => 'dashicons-megaphone',
+			'groups'        => 'dashicons-groups',
+			'courses'       => 'dashicons-welcome-learn-more',
+			'notifications' => 'dashicons-bell',
+			'messages'      => 'dashicons-email-alt',
+		);
+	}
 }

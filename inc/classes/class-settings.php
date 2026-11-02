@@ -13,6 +13,7 @@ namespace Compro\Classes;
 
 use Compro\Traits\Singleton;
 use Compro\Classes\Settings\Configuration;
+use Compro\Classes\Settings\Dashboard;
 use Compro\Classes\Settings\General;
 use Compro\Classes\Settings\Modules;
 use Compro\Classes\Settings\Migration;
@@ -52,7 +53,8 @@ class Settings {
 	 * @return void
 	 */
 	protected function instantiate_classes(): void {
-		General::get_instance();       // "General" page (logos, items per page, upload limits) — default screen.
+		Dashboard::get_instance();     // "Dashboard" page (stats, activity, requests) — default screen.
+		General::get_instance();       // "General" page (logos, items per page, upload limits).
 		Configuration::get_instance(); // "Configuration" page (community name + slug).
 		Modules::get_instance();       // "Modules" page (enable/disable features).
 		Mail::get_instance();          // "Mail" page (sender identity, branding, email toggles).

@@ -1360,9 +1360,13 @@ class Post_Comment extends WP_REST_Controller {
 			}
 		}
 
-		// Save file IDs as comment meta if provided
+		// Save file IDs as comment meta if provided. On an edit, an explicit empty
+		// list removes every attachment (as the stories endpoint does); leaving
+		// file_ids out of the request keeps them untouched.
 		if ( ! empty( $file_ids ) ) {
 			$this->update_comment_file_meta( $comment_id, $file_ids );
+		} elseif ( $is_update && compro_request_has_input( $request, 'file_ids' ) ) {
+			delete_comment_meta( $comment_id, 'file_ids' );
 		}
 
 		// Log comment activity.

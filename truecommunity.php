@@ -4,7 +4,7 @@
  * Description:       Build and manage online communities with advanced membership, groups, and engagement features.
  * Requires at least: 6.3
  * Requires PHP:      8.0
- * Version:           0.1.2
+ * Version:           0.1.3
  * Author:            Joy Codes
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-define( 'COMPRO_VERSION', '0.1.2' );
+define( 'COMPRO_VERSION', '0.1.3' );
 define( 'COMPRO_DIR_PATH', plugin_dir_path( __FILE__ ) );
 define( 'COMPRO_DIR_URL', untrailingslashit( plugin_dir_url( __FILE__ ) ) );
 define( 'COMPRO_DIR_FILE', __FILE__ );
@@ -37,6 +37,9 @@ require_once COMPRO_DIR_PATH . 'inc/utils/autoload.php';
 Compro\Classes\Config::get_instance();
 
 require_once COMPRO_DIR_PATH . 'inc/helpers/functions.php';
+
+// Mobile app support, kept in its own module (it plugs into core's hooks).
+require_once COMPRO_DIR_PATH . 'app/app.php';
 
 // Register activation and deactivation hooks
 register_activation_hook( COMPRO_DIR_FILE, array( 'Compro\Classes\Register_Hooks', 'activate' ) );

@@ -1,0 +1,1 @@
+(()=>{"use strict";const o=window.wp.hooks;(0,o.addFilter)("compro.layout.showChrome","compro/app",()=>!1),(0,o.addAction)("compro.page.title","compro/app",({title:o,priority:t,url:i})=>{window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify({type:"compro:title",title:o,priority:t,url:i}))})})();

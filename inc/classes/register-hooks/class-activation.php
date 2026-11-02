@@ -70,6 +70,7 @@ class Activation {
 		$this->create_compro_message_participants_table();
 		$this->create_compro_messages_table();
 		$this->create_activity_logs_table();
+		\Compro\Classes\Courses\Course_Activity::get_instance()->maybe_install();
 
 		// Schedule user-migration cron (runs every minute).
 		Cron::get_instance()->ensure_scheduled();

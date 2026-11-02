@@ -86,6 +86,7 @@ class Main {
 		User_Profile::get_instance(); // User profile REST API + compro_users lifecycle (new user / deleted user)
 		Courses::get_instance(); // Courses create REST API + course meta tables
 		Courses\Quiz::get_instance(); // Quiz REST API (questions, attempts, grading, results) — extends Courses
+		Courses\Course_Activity::get_instance(); // Dated lesson / topic completions for admin reports
 		Notifications::get_instance(); // Notifications CRUD + REST API endpoints
 		Messages::get_instance(); // Messages: 1-on-1 + group chat, Heartbeat realtime
 		Activity_Logs::get_instance(); // Activity logs (insert + read only) + REST API endpoints
