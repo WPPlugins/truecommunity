@@ -299,7 +299,7 @@ class Quiz extends \Compro\Classes\Courses {
 			'question_type' => array(
 				'type'              => 'string',
 				'required'          => $is_create,
-				'enum'              => self::$question_types,
+				'enum'              => $this->get_question_types(),
 				'validate_callback' => 'rest_validate_request_arg',
 				'sanitize_callback' => 'sanitize_text_field',
 			),
@@ -736,7 +736,7 @@ class Quiz extends \Compro\Classes\Courses {
 		}
 
 		$type = sanitize_text_field( $request['question_type'] ?? '' );
-		if ( ! in_array( $type, self::$question_types, true ) ) {
+		if ( ! in_array( $type, $this->get_question_types(), true ) ) {
 			return new \WP_Error( 'validation_error', __( 'Invalid question type.', 'truecommunity' ), array( 'status' => 400 ) );
 		}
 		$text = wp_kses_post( $request['question_text'] ?? '' );
@@ -773,6 +773,9 @@ class Quiz extends \Compro\Classes\Courses {
 
 		$this->save_question_options( $question_id, $type, (array) ( $request['options'] ?? array() ) );
 
+		/** This action is documented in update_question(). */
+		do_action( 'compro_quiz_question_saved', $question_id, (int) $quiz->ID, $request );
+
 		return rest_ensure_response( $this->get_single_question( $question_id, true ) );
 	}
 
@@ -799,7 +802,7 @@ class Quiz extends \Compro\Classes\Courses {
 
 		if ( isset( $request['question_type'] ) ) {
 			$type = sanitize_text_field( $request['question_type'] );
-			if ( ! in_array( $type, self::$question_types, true ) ) {
+			if ( ! in_array( $type, $this->get_question_types(), true ) ) {
 				return new \WP_Error( 'validation_error', __( 'Invalid question type.', 'truecommunity' ), array( 'status' => 400 ) );
 			}
 			$data['question_type'] = $type;
@@ -828,6 +831,16 @@ class Quiz extends \Compro\Classes\Courses {
 			$type = $data['question_type'] ?? $question->question_type;
 			$this->save_question_options( $question_id, $type, (array) $request['options'] );
 		}
+
+		/**
+		 * Fires after a question is created or updated, so add-ons can store
+		 * their own per-question fields sent along with the request.
+		 *
+		 * @param int              $question_id Question ID.
+		 * @param int              $quiz_id     Quiz the question belongs to.
+		 * @param \WP_REST_Request $request     The save request.
+		 */
+		do_action( 'compro_quiz_question_saved', $question_id, (int) $quiz->ID, $request );
 
 		return rest_ensure_response( $this->get_single_question( $question_id, true ) );
 	}
@@ -963,14 +976,24 @@ class Quiz extends \Compro\Classes\Courses {
 			$submission_id = (int) $wpdb->insert_id;
 		}
 
-		return rest_ensure_response( array(
+		$response = array(
 			'submission_id' => $submission_id,
 			'attempt'       => $attempt,
 			'started_at'    => $started_at,
 			'attempts_left' => $max_attempts > 0 ? max( 0, $max_attempts - $completed ) : 0,
 			'unlimited'     => 0 === $max_attempts,
-			'questions'     => $this->get_quiz_questions( $quiz_id, false ),
-		) );
+			'questions'     => $this->get_attempt_questions( $quiz_id, $submission_id, false ),
+		);
+
+		/**
+		 * Filters the start (or resume) response of a quiz attempt.
+		 *
+		 * @param array $response      Start response.
+		 * @param int   $quiz_id       Quiz ID.
+		 * @param int   $submission_id The in-progress submission.
+		 * @param int   $user_id       Student.
+		 */
+		return rest_ensure_response( apply_filters( 'compro_quiz_start_response', $response, $quiz_id, $submission_id, $user_id ) );
 	}
 
 	/**
@@ -1039,7 +1062,17 @@ class Quiz extends \Compro\Classes\Courses {
 		}
 
 		$answers_input = $this->index_answers_by_question( (array) ( $request['answers'] ?? array() ) );
-		$questions     = $this->get_quiz_questions( $quiz_id, true );
+		$questions     = $this->get_attempt_questions( $quiz_id, (int) $submission->id, true );
+
+		/**
+		 * Filters the submitted answers before grading (e.g. to drop answers
+		 * sent after a time limit ran out).
+		 *
+		 * @param array  $answers_input Answers indexed by question ID.
+		 * @param int    $quiz_id       Quiz ID.
+		 * @param object $submission    The in-progress submission row.
+		 */
+		$answers_input = (array) apply_filters( 'compro_quiz_submitted_answers', $answers_input, $quiz_id, $submission );
 
 		$score     = 0;
 		$max_score = 0;
@@ -1051,7 +1084,18 @@ class Quiz extends \Compro\Classes\Courses {
 			$max_score   += $points;
 			$user_answer  = $answers_input[ $qid ] ?? array();
 			$graded       = $this->grade_question( $question, $user_answer );
-			$awarded      = $graded['is_correct'] ? $points : 0;
+
+			/**
+			 * Filters one graded answer. Add-on question types grade themselves
+			 * here; `points_awarded` may override the all-or-nothing default.
+			 *
+			 * @param array  $graded      { is_correct, selected_options, answer_text, display, points_awarded? }
+			 * @param array  $question    Manager-shaped question.
+			 * @param array  $user_answer The student's answer.
+			 * @param object $submission  The submission row.
+			 */
+			$graded       = (array) apply_filters( 'compro_quiz_graded_answer', $graded, $question, $user_answer, $submission );
+			$awarded      = isset( $graded['points_awarded'] ) ? max( 0, (int) $graded['points_awarded'] ) : ( ! empty( $graded['is_correct'] ) ? $points : 0 );
 			$score       += $awarded;
 
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
@@ -1084,12 +1128,31 @@ class Quiz extends \Compro\Classes\Courses {
 
 		$pass_score = (int) get_post_meta( $quiz_id, 'compro_quiz_pass_score', true );
 		$percentage = $max_score > 0 ? ( $score / $max_score ) * 100 : 0;
-		$passed     = $percentage >= $pass_score;
+
+		/**
+		 * Filters whether a graded attempt passed (e.g. held back while answers
+		 * wait for manual grading).
+		 *
+		 * @param bool   $passed     Percentage reached the pass mark.
+		 * @param int    $quiz_id    Quiz ID.
+		 * @param object $submission The submission row.
+		 * @param array  $review     Per-question review.
+		 */
+		$passed     = (bool) apply_filters( 'compro_quiz_submission_passed', $percentage >= $pass_score, $quiz_id, $submission, $review );
 
 		$time_taken = 0;
 		if ( ! empty( $submission->started_at ) ) {
 			$time_taken = max( 0, strtotime( current_time( 'mysql' ) ) - strtotime( $submission->started_at ) );
 		}
+
+		/**
+		 * Filters the stored time taken of an attempt (e.g. capped at a time limit).
+		 *
+		 * @param int    $time_taken Elapsed seconds since the attempt started.
+		 * @param int    $quiz_id    Quiz ID.
+		 * @param object $submission The submission row.
+		 */
+		$time_taken = max( 0, (int) apply_filters( 'compro_quiz_time_taken', $time_taken, $quiz_id, $submission ) );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
 		$wpdb->update(
@@ -1140,7 +1203,7 @@ class Quiz extends \Compro\Classes\Courses {
 			)
 		);
 
-		return rest_ensure_response( array(
+		$response = array(
 			'submission_id' => (int) $submission->id,
 			'score'         => $score,
 			'max_score'     => $max_score,
@@ -1152,7 +1215,17 @@ class Quiz extends \Compro\Classes\Courses {
 			'attempts_left' => $max_attempts > 0 ? max( 0, $max_attempts - $completed_count ) : 0,
 			'unlimited'     => 0 === $max_attempts,
 			'review'        => $review,
-		) );
+		);
+
+		/**
+		 * Filters the submit response of a graded attempt.
+		 *
+		 * @param array $response      Submit response.
+		 * @param int   $quiz_id       Quiz ID.
+		 * @param int   $submission_id Submission ID.
+		 * @param int   $user_id       Student.
+		 */
+		return rest_ensure_response( apply_filters( 'compro_quiz_submit_response', $response, $quiz_id, (int) $submission->id, $user_id ) );
 	}
 
 	/**
@@ -1468,7 +1541,14 @@ class Quiz extends \Compro\Classes\Courses {
 			$data['best_percentage'] = ( $best && $best->max_score > 0 ) ? round( ( $best->score / $best->max_score ) * 100, 2 ) : null;
 		}
 
-		return $data;
+		/**
+		 * Filters a quiz's REST response.
+		 *
+		 * @param array    $data       Quiz data.
+		 * @param \WP_Post $quiz       Quiz post.
+		 * @param bool     $is_manager Whether the viewer manages the course.
+		 */
+		return (array) apply_filters( 'compro_quiz_response_data', $data, $quiz, $is_manager );
 	}
 
 	/**
@@ -1601,7 +1681,7 @@ class Quiz extends \Compro\Classes\Courses {
 					$data['options'] = array_map( static function ( $o ) { return array( 'id' => (int) $o->id, 'prompt' => $o->option_text, 'match' => $o->match_text ); }, $options );
 					break;
 			}
-			return $data;
+			return $this->filter_shaped_question( $data, $row, $options, $reveal );
 		}
 
 		// Take-safe shapes.
@@ -1635,7 +1715,7 @@ class Quiz extends \Compro\Classes\Courses {
 				break;
 		}
 
-		return $data;
+		return $this->filter_shaped_question( $data, $row, $options, $reveal );
 	}
 
 	/**
@@ -1654,6 +1734,19 @@ class Quiz extends \Compro\Classes\Courses {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
 		$wpdb->delete( $wpdb->prefix . 'compro_quiz_options', array( 'question_id' => $question_id ), array( '%d' ) );
 		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+
+		if ( ! in_array( $type, self::$question_types, true ) ) {
+			/**
+			 * Store the options of an add-on question type (one added through
+			 * `compro_quiz_question_types`). The old options are already removed.
+			 *
+			 * @param int    $question_id Question ID.
+			 * @param string $type        Question type.
+			 * @param array  $options     Raw option input.
+			 */
+			do_action( 'compro_quiz_save_question_options', $question_id, $type, $options );
+			return;
+		}
 
 		$index = 0;
 		foreach ( $options as $option ) {
@@ -1842,7 +1935,7 @@ class Quiz extends \Compro\Classes\Courses {
 		}
 		$answers = compro_cache_copy( $cached );
 
-		$questions = $this->get_quiz_questions( $quiz_id, true );
+		$questions = $this->get_attempt_questions( $quiz_id, $submission_id, true );
 		$review    = array();
 		foreach ( $questions as $question ) {
 			$qid = (int) $question['id'];
@@ -2270,7 +2363,13 @@ class Quiz extends \Compro\Classes\Courses {
 	private function prepare_result_for_response( $row ): array {
 		$user = get_userdata( (int) $row->user_id );
 
-		return array(
+		/**
+		 * Filters one row of a quiz's Results table.
+		 *
+		 * @param array  $item Response row.
+		 * @param object $row  Submission row.
+		 */
+		return (array) apply_filters( 'compro_quiz_result_row', array(
 			'id'            => (int) $row->id,
 			'submission_id' => (int) $row->id,
 			'user_id'       => (int) $row->user_id,
@@ -2283,6 +2382,64 @@ class Quiz extends \Compro\Classes\Courses {
 			'time_taken'    => (int) $row->time_taken,
 			'completed_at'  => $row->completed_at,
 			'date'          => $row->completed_at,
-		);
+		), $row );
+	}
+
+	/**
+	 * Question types a quiz accepts: the built-in ones plus add-on types.
+	 *
+	 * @return string[]
+	 */
+	public function get_question_types(): array {
+		/**
+		 * Filters the accepted question types. Add-on types must also handle
+		 * `compro_quiz_save_question_options`, `compro_quiz_shape_question` and
+		 * `compro_quiz_graded_answer`.
+		 *
+		 * @param string[] $types Question type slugs.
+		 */
+		return array_values( array_unique( array_merge( self::$question_types, (array) apply_filters( 'compro_quiz_question_types', self::$question_types ) ) ) );
+	}
+
+	/**
+	 * Questions of one attempt, in the order the student saw them. Defaults to
+	 * every active question; add-ons may serve a random subset.
+	 *
+	 * @param int  $quiz_id       Quiz post ID.
+	 * @param int  $submission_id Submission ID (0 when unknown).
+	 * @param bool $reveal        Whether to include correct-answer data.
+	 * @return array
+	 */
+	public function get_attempt_questions( int $quiz_id, int $submission_id, bool $reveal ): array {
+		/**
+		 * Filters the questions of one quiz attempt.
+		 *
+		 * @param array $questions     Shaped questions.
+		 * @param int   $quiz_id       Quiz ID.
+		 * @param int   $submission_id Submission ID.
+		 * @param bool  $reveal        Whether correct-answer data is included.
+		 */
+		return array_values( (array) apply_filters( 'compro_quiz_attempt_questions', $this->get_quiz_questions( $quiz_id, $reveal ), $quiz_id, $submission_id, $reveal ) );
+	}
+
+	/**
+	 * Run a shaped question through the add-on filter.
+	 *
+	 * @param array  $data    Shaped question.
+	 * @param object $row     Question row.
+	 * @param array  $options Option rows.
+	 * @param bool   $reveal  Whether correct-answer data is included.
+	 * @return array
+	 */
+	private function filter_shaped_question( array $data, $row, array $options, bool $reveal ): array {
+		/**
+		 * Filters a shaped question (manager or take-safe shape).
+		 *
+		 * @param array  $data    Shaped question.
+		 * @param object $row     Question row.
+		 * @param array  $options Option rows.
+		 * @param bool   $reveal  Whether correct-answer data is included.
+		 */
+		return (array) apply_filters( 'compro_quiz_shape_question', $data, $row, $options, $reveal );
 	}
 }

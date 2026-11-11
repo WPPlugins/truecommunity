@@ -1038,6 +1038,7 @@ class Stories extends WP_REST_Controller {
 			'posts_per_page' => $per_page,
 			'orderby'        => 'ID',
 			'order'          => 'DESC',
+			'no_found_rows'  => ! empty( $args['no_found_rows'] ),
 		);
 
 		if ( $author_id ) {
@@ -1170,6 +1171,10 @@ class Stories extends WP_REST_Controller {
 			$query_args['sticky'] = $args['sticky'];
 		}
 
+		if ( ! empty( $args['no_found_rows'] ) ) {
+			$query_args['no_found_rows'] = true;
+		}
+
 		// Build query for posts without sticky filter
 		$query = $this->build_query( $per_page, $query_args );
 
@@ -1219,8 +1224,11 @@ class Stories extends WP_REST_Controller {
 			$query_args['sticky'] = false;
 		}
 
-		// Get posts
-		$posts = $this->get_without_sticky_posts( $per_page, $query_args );
+		// One extra row tells has_more without a second query; the page query skips the row count.
+		$query_args['no_found_rows'] = true;
+		$posts    = $this->get_without_sticky_posts( $per_page + 1, $query_args );
+		$has_more = count( $posts ) > $per_page;
+		$posts    = array_slice( $posts, 0, $per_page );
 		$data = array();
 
 		$this->prime_items_for_response( $posts );
@@ -1229,8 +1237,8 @@ class Stories extends WP_REST_Controller {
 			$data[] = $this->prepare_response_for_collection( $item );
 		}
 
-		// Get metadata using get_metadata_data method
-		$meta_data = $this->get_metadata_data( $last_item_id, $per_page, array(
+		// Total is counted once per request; clients read it on every page.
+		$total = $this->get_total( array(
 			'search'         => $search,
 			'search_title'   => $search_title,
 			'search_content' => $search_content,
@@ -1241,17 +1249,14 @@ class Stories extends WP_REST_Controller {
 
 		// Prepare meta data
 		$meta = array(
-			'total' => isset( $meta_data['totalposts'] ) ? $meta_data['totalposts'] : 0,
-			'has_more' => isset( $meta_data['has_more'] ) ? $meta_data['has_more'] : false,
+			'total'    => $total,
+			'has_more' => $has_more,
 		);
-		
-		// Include last_item_id if has_more is true
-		if ( isset( $meta_data['last_item_id'] ) && ! empty( $meta_data['last_item_id'] ) && $meta['has_more'] ) {
-			$meta['last_item_id'] = $meta_data['last_item_id'];
-		}
 
-		// Get total for pagination headers
-		$total = $meta['total'];
+		// Include last_item_id if has_more is true
+		if ( $has_more ) {
+			$meta['last_item_id'] = (int) end( $posts )->ID;
+		}
 
 		// Prepare response with both items and meta
 		$response_data = array(

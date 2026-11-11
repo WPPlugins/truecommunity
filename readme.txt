@@ -4,7 +4,7 @@ Tags: community, lms, courses, social network, groups
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 0.1.3
+Stable tag: 0.1.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -337,6 +337,19 @@ TrueCommunity does not call any external service on its own and sends nothing in
 
 == Changelog ==
 
+= 0.1.4 =
+* New: Quick links on the Plugins screen. TrueCommunity now shows Settings (opens the plugin settings) and Docs (opens the documentation at truecommunitypro.com) right next to Deactivate.
+* New: An Upgrade link on the Plugins screen while TrueCommunity Pro is not installed. It is hidden once Pro is active.
+* New: Fresh plugin icon.
+* Improvement: The activity feed loads each page with one less database query. "Load more" now reads one extra post to know whether more posts are waiting, instead of running a second query to count them.
+* Improvement: The feed's post count is worked out once per request, so it stays the same on every page you load.
+* Fix: Clicking Submit more than once while a quiz was being sent could save and grade the same quiz twice, using up an extra attempt. A quiz is now sent only once, even when a time limit ends the quiz at the same moment.
+* Developer: Add-ons can now add their own question types to quizzes. A new type shows up in the question type list, and the add-on decides how its options are edited, saved, shown to students and graded.
+* Developer: Add-ons can change how a quiz attempt works: serve a different set of questions to each student, add a time limit, give partial points for an answer, hold back a pass while answers wait for manual grading, and add extra details to the result.
+* Developer: Add-ons can add fields to the question editor (such as a question category) and show extra labels on questions while editing and while taking a quiz.
+* Developer: New PHP hooks: `compro_quiz_question_types`, `compro_quiz_question_saved`, `compro_quiz_save_question_options`, `compro_quiz_shape_question`, `compro_quiz_attempt_questions`, `compro_quiz_start_response`, `compro_quiz_submitted_answers`, `compro_quiz_graded_answer`, `compro_quiz_submission_passed`, `compro_quiz_time_taken`, `compro_quiz_submit_response`, `compro_quiz_response_data` and `compro_quiz_result_row`.
+* Developer: New JS hooks: `compro.quiz.questionTypes`, `compro.quiz.questionForm.options`, `compro.quiz.questionForm.fields`, `compro.quiz.questionForm.validate`, `compro.quiz.questionForm.showPoints`, `compro.quiz.questionItem.meta`, `compro.quiz.take.timer`, `compro.quiz.take.question`, `compro.quiz.take.questionMeta`, `compro.quiz.result.heading`, `compro.quiz.result.summary`, `compro.quiz.result.summaryClass`, `compro.quiz.review.itemClass` and `compro.quiz.review.answer`.
+
 = 0.1.3 =
 * New: Dashboard page. The TrueCommunity menu now opens on a dashboard with member, story, group and course numbers, a 30-day activity chart compared with the 30 days before, waiting group and course join requests, course activity, top contributors, popular groups, recent stories, newest members and module status.
 * New: Dashboard sections follow the Modules settings. A module that is off is marked or hidden.
@@ -369,6 +382,9 @@ TrueCommunity does not call any external service on its own and sends nothing in
 * Initial release.
 
 == Upgrade Notice ==
+
+= 0.1.4 =
+Plugins screen shortcuts, a faster feed and new quiz hooks for add-ons.
 
 = 0.1.3 =
 New Dashboard page with community numbers and activity, a card-style Modules page, and full group and course access for site administrators.

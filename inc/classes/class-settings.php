@@ -44,6 +44,7 @@ class Settings {
 	 */
 	protected function __construct() {
 		add_action( 'admin_menu', array( $this, 'register_admin_menu' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( COMPRO_DIR_FILE ), array( $this, 'plugin_action_links' ) );
 		$this->instantiate_classes();
 	}
 
@@ -79,5 +80,26 @@ class Settings {
 			'dashicons-groups',
 			30
 		);
+	}
+
+	/**
+	 * Add Settings, Docs and Upgrade links to the Plugins screen row.
+	 *
+	 * @param array $links Existing action links.
+	 *
+	 * @return array
+	 */
+	public function plugin_action_links( $links ): array {
+		$custom = array(
+			'settings' => sprintf( '<a href="%s">%s</a>', esc_url( admin_url( 'admin.php?page=' . self::MENU_SLUG ) ), esc_html__( 'Settings', 'truecommunity' ) ),
+			'docs'     => sprintf( '<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>', esc_url( 'https://truecommunitypro.com/docs/' ), esc_html__( 'Docs', 'truecommunity' ) ),
+		);
+
+		// Only show the upgrade link while Pro is not active.
+		if ( ! defined( 'COMPROPLUS_VERSION' ) ) {
+			$custom['upgrade'] = sprintf( '<a href="%s" target="_blank" rel="noopener noreferrer" style="color:#1e8a3c;font-weight:600;">%s</a>', esc_url( 'https://truecommunitypro.com/pricing/' ), esc_html__( 'Upgrade', 'truecommunity' ) );
+		}
+
+		return array_merge( $custom, (array) $links );
 	}
 }
