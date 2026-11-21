@@ -17,6 +17,10 @@
  *   POST   /messages/threads/{thread_id}/messages    — send message
  *   POST   /messages/threads/{thread_id}/read        — mark read
  *   GET    /messages/unread-count                    — global unread counter
+ *   POST   /messages/groups                          — create a group thread
+ *   PATCH  /messages/threads/{thread_id}             — rename a group thread
+ *   POST   /messages/threads/{thread_id}/participants           — add group members
+ *   DELETE /messages/threads/{thread_id}/participants/{user_id} — remove a member / leave
  *
  * Realtime: uses WordPress Heartbeat API
  *   - filter `heartbeat_received`: pushes new messages / thread updates to client.
@@ -109,6 +113,26 @@ class Messages extends WP_REST_Controller {
 							'default' => 0,
 							'minimum' => 0,
 						),
+						'type'         => array(
+							'type'    => 'string',
+							'default' => '',
+							'enum'    => array( '', 'direct', 'group' ),
+						),
+						'search'       => array(
+							'type'        => 'string',
+							'default'     => '',
+							'description' => __( 'Match the group name or another member\'s name.', 'truecommunity' ),
+						),
+						'has_messages' => array(
+							'type'        => 'boolean',
+							'default'     => false,
+							'description' => __( 'Skip conversations nobody has written in yet.', 'truecommunity' ),
+						),
+						'search'       => array(
+							'type'        => 'string',
+							'default'     => '',
+							'description' => __( 'Match the group name or a member name.', 'truecommunity' ),
+						),
 					),
 				),
 				array(
@@ -126,7 +150,7 @@ class Messages extends WP_REST_Controller {
 			)
 		);
 
-		// GET /messages/threads/{thread_id}
+		// GET /messages/threads/{thread_id}, PATCH to rename a group.
 		register_rest_route(
 			$this->namespace,
 			'/' . $this->rest_base . '/threads/(?P<thread_id>[\d]+)',
@@ -136,8 +160,21 @@ class Messages extends WP_REST_Controller {
 					'callback'            => array( $this, 'get_thread' ),
 					'permission_callback' => array( $this, 'thread_participant_permissions_check' ),
 				),
+				array(
+					'methods'             => WP_REST_Server::EDITABLE,
+					'callback'            => array( $this, 'update_group' ),
+					'permission_callback' => array( $this, 'group_admin_permissions_check' ),
+					'args'                => array(
+						'title' => array(
+							'type'     => 'string',
+							'required' => true,
+						),
+					),
+				),
 			)
 		);
+
+		$this->register_group_routes();
 
 		// GET / POST /messages/threads/{thread_id}/messages
 		register_rest_route(
@@ -325,10 +362,16 @@ class Messages extends WP_REST_Controller {
 			return $allowed;
 		}
 
-		$user_id = get_current_user_id();
-		foreach ( $this->get_participants( (int) $request->get_param( 'thread_id' ) ) as $participant ) {
-			if ( $participant['id'] !== $user_id && $this->is_blocked_between( $user_id, $participant['id'] ) ) {
-				return new WP_Error( 'compro_user_blocked', __( 'You cannot message this user.', 'truecommunity' ), array( 'status' => 403 ) );
+		$user_id   = get_current_user_id();
+		$thread_id = (int) $request->get_param( 'thread_id' );
+		$thread    = $this->get_thread_row( $thread_id );
+
+		// A block only closes the direct chat; group chats stay usable for everyone else.
+		if ( ! $thread || 'group' !== $thread->type ) {
+			foreach ( $this->get_participants( $thread_id ) as $participant ) {
+				if ( $participant['id'] !== $user_id && $this->is_blocked_between( $user_id, $participant['id'] ) ) {
+					return new WP_Error( 'compro_user_blocked', __( 'You cannot message this user.', 'truecommunity' ), array( 'status' => 403 ) );
+				}
 			}
 		}
 
@@ -372,6 +415,11 @@ class Messages extends WP_REST_Controller {
 
 		if ( (int) $message->sender_user_id !== get_current_user_id() ) {
 			return new WP_Error( 'rest_forbidden', __( 'You can only change your own messages.', 'truecommunity' ), array( 'status' => 403 ) );
+		}
+
+		// Group activity notices ("X added Y") are not user content.
+		if ( 'system' === $message->message_type ) {
+			return new WP_Error( 'rest_forbidden', __( 'This message cannot be changed.', 'truecommunity' ), array( 'status' => 403 ) );
 		}
 
 		return $this->attachments_permissions_check( $request );
@@ -429,6 +477,9 @@ class Messages extends WP_REST_Controller {
 		$query_args = array(
 			'user_id'      => $user_id,
 			'last_item_id' => $last_item_id,
+			'type'         => (string) $request->get_param( 'type' ),
+			'search'       => (string) $request->get_param( 'search' ),
+			'has_messages' => (bool) $request->get_param( 'has_messages' ),
 		);
 
 		$query = $this->build_query( $per_page, $query_args );
@@ -582,7 +633,12 @@ class Messages extends WP_REST_Controller {
 		$thread_id    = (int) $request->get_param( 'thread_id' );
 		$content      = trim( (string) $request->get_param( 'content' ) );
 		$type         = sanitize_text_field( (string) $request->get_param( 'message_type' ) );
-		$attachments  = (array) $request->get_param( 'attachments' );
+		$attachments  = array_slice( (array) $request->get_param( 'attachments' ), 0, \Compro\Classes\Settings\General::get_max_files() );
+
+		// Clients may only send user content; 'system' rows are written by the server.
+		if ( ! in_array( $type, array( 'text', 'image', 'file', 'mixed' ), true ) ) {
+			$type = 'text';
+		}
 
 		if ( ! $this->user_in_thread( $thread_id, $user_id ) ) {
 			return new WP_Error( 'rest_forbidden', __( 'Not a participant.', 'truecommunity' ), array( 'status' => 403 ) );
@@ -606,7 +662,7 @@ class Messages extends WP_REST_Controller {
 			$has_image = $has_image || $is_image;
 			$has_non_img = $has_non_img || ! $is_image;
 			if ( $name === '' ) {
-				$name = basename( wp_parse_url( $url, PHP_URL_PATH ) ?: $url );
+				$name = wp_basename( wp_parse_url( $url, PHP_URL_PATH ) ?: $url );
 			}
 			$normalized[] = array(
 				'url'  => $url,
@@ -614,6 +670,7 @@ class Messages extends WP_REST_Controller {
 				'name' => $name,
 				'ext'  => $ext,
 				'type' => $is_image ? 'image' : 'file',
+				'blog' => get_current_blog_id(),
 			);
 		}
 
@@ -753,6 +810,11 @@ class Messages extends WP_REST_Controller {
 			return new WP_Error( 'rest_forbidden', __( 'You can only edit your own messages.', 'truecommunity' ), array( 'status' => 403 ) );
 		}
 
+		// Enforce "Maximum Files Per Upload", but never drop files already on the message.
+		$existing_meta = json_decode( (string) $existing->meta_data, true );
+		$limit         = max( \Compro\Classes\Settings\General::get_max_files(), count( (array) ( $existing_meta['attachments'] ?? array() ) ) );
+		$attachments   = array_slice( $attachments, 0, $limit );
+
 		// Normalize attachments — sanitize and split into images/files.
 		$image_exts  = array( 'jpg', 'jpeg', 'png', 'gif', 'webp' );
 		$normalized  = array();
@@ -771,7 +833,7 @@ class Messages extends WP_REST_Controller {
 			$has_image = $has_image || $is_image;
 			$has_non_img = $has_non_img || ! $is_image;
 			if ( $name === '' ) {
-				$name = basename( wp_parse_url( $url, PHP_URL_PATH ) ?: $url );
+				$name = wp_basename( wp_parse_url( $url, PHP_URL_PATH ) ?: $url );
 			}
 			$normalized[] = array(
 				'url'  => $url,
@@ -779,6 +841,7 @@ class Messages extends WP_REST_Controller {
 				'name' => $name,
 				'ext'  => $ext,
 				'type' => $is_image ? 'image' : 'file',
+				'blog' => get_current_blog_id(),
 			);
 		}
 
@@ -1010,6 +1073,9 @@ class Messages extends WP_REST_Controller {
 				'thread_id' => $active_thread_id,
 				'items'     => array_map( array( $this, 'prepare_message' ), $rows ),
 			);
+		} elseif ( $active_thread_id > 0 && ! $this->user_in_thread( $active_thread_id, $user_id ) ) {
+			// The viewer left or was removed from the open group.
+			$out['thread_gone'] = $active_thread_id;
 		}
 
 		$response['compro_messages'] = $out;
@@ -1039,7 +1105,7 @@ class Messages extends WP_REST_Controller {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
 			$cached = $wpdb->get_results(
 				$wpdb->prepare(
-					"SELECT t.id, t.last_message_id, t.last_message_at, p.last_read_message_id
+					"SELECT t.id, t.type, t.title, t.last_message_id, t.last_message_at, p.last_read_message_id
 					FROM %i t
 					INNER JOIN %i p ON p.thread_id = t.id AND p.user_id = %d
 					WHERE t.last_message_at >= %s
@@ -1055,7 +1121,7 @@ class Messages extends WP_REST_Controller {
 		}
 		$rows = compro_cache_copy( $cached );
 
-		return array_map( function ( $r ) {
+		return array_map( function ( $r ) use ( $user_id ) {
 			$last_message = null;
 			if ( ! empty( $r->last_message_id ) ) {
 				$row = $this->get_message_row( (int) $r->last_message_id );
@@ -1064,8 +1130,9 @@ class Messages extends WP_REST_Controller {
 				}
 			}
 
-			return array(
+			$ping = array(
 				'thread_id'            => (int) $r->id,
+				'type'                 => $r->type,
 				'last_message_id'      => (int) $r->last_message_id,
 				'last_message_at'      => $r->last_message_at,
 				'last_read_message_id' => (int) $r->last_read_message_id,
@@ -1075,6 +1142,15 @@ class Messages extends WP_REST_Controller {
 					? human_time_diff( strtotime( $r->last_message_at ), ( current_datetime()->getTimestamp() + current_datetime()->getOffset() ) ) . ' ' . __( 'ago', 'truecommunity' )
 					: null,
 			);
+
+			// Group name and member count can change with any activity notice.
+			if ( 'group' === $r->type ) {
+				$participants               = $this->get_participants( (int) $r->id );
+				$ping['title']              = $this->get_group_title( $r, $participants, $user_id );
+				$ping['participants_count'] = count( $participants );
+			}
+
+			return $ping;
 		}, $rows );
 	}
 
@@ -1100,30 +1176,34 @@ class Messages extends WP_REST_Controller {
 		$threads_table      = $wpdb->base_prefix . 'compro_message_threads';
 		$participants_table = $wpdb->base_prefix . 'compro_message_participants';
 
-		$user_id = $this->normalize_threads_args( $args )['user_id'];
-		$limit   = $per_page > 0 ? $per_page : PHP_INT_MAX;
+		$normalized = $this->normalize_threads_args( $args );
+		$user_id    = $normalized['user_id'];
+		$limit      = $per_page > 0 ? $per_page : PHP_INT_MAX;
 
 		// Threads are ordered newest-activity first, so the cursor is the id of the previous page's last thread.
 		$result_obj = new \stdClass();
-		$cache_key = compro_cache_key( 'Messages::build_query', array( $user_id, $last_item_id, $limit ) );
+		$cache_key = compro_cache_key( 'Messages::build_query', array( $user_id, $last_item_id, $limit, $normalized['type'], $normalized['search'], $normalized['has_messages'] ) );
 		$cached    = wp_cache_get( $cache_key, COMPRO_CACHE_GROUP, false, $found );
 		if ( ! $found ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
-			$cached = $wpdb->get_results(
-				$wpdb->prepare(
-					'SELECT t.* FROM %i t
-					INNER JOIN %i p ON p.thread_id = t.id
-					WHERE p.user_id = %d AND ( %d = 0 OR t.id < %d )
-					ORDER BY COALESCE(t.last_message_at, t.created_at) DESC, t.id DESC
-					LIMIT %d',
-					$threads_table,
-					$participants_table,
-					$user_id,
-					$last_item_id,
-					$last_item_id,
-					$limit
-				)
+			// Keyset cursor on the sort columns, so a page never skips or repeats a thread.
+			$head = $wpdb->prepare(
+				'SELECT t.* FROM %i t
+				INNER JOIN %i p ON p.thread_id = t.id
+				LEFT JOIN %i c ON c.id = %d
+				WHERE p.user_id = %d
+					AND ( %d = 0 OR COALESCE(t.last_message_at, t.created_at) < COALESCE(c.last_message_at, c.created_at)
+						OR ( COALESCE(t.last_message_at, t.created_at) = COALESCE(c.last_message_at, c.created_at) AND t.id < c.id ) )',
+				$threads_table,
+				$participants_table,
+				$threads_table,
+				$last_item_id,
+				$user_id,
+				$last_item_id
 			);
+			$tail = $wpdb->prepare( ' ORDER BY COALESCE(t.last_message_at, t.created_at) DESC, t.id DESC LIMIT %d', $limit );
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared -- Every part is prepared above.
+			$cached = $wpdb->get_results( $head . $this->threads_filter_sql( $normalized ) . $tail );
 			wp_cache_set( $cache_key, $cached, COMPRO_CACHE_GROUP );
 		}
 		$result_obj->results = compro_cache_copy( $cached );
@@ -1136,12 +1216,47 @@ class Messages extends WP_REST_Controller {
 	 * Normalize the shared thread-list args, dropping the cursor so counting and
 	 * paging always describe the same set of threads.
 	 *
-	 * @param array $args Keys: user_id.
+	 * @param array $args Keys: user_id, type, search, has_messages.
 	 * @return array Normalized args.
 	 */
 	private function normalize_threads_args( array $args = array() ): array {
+		$type = isset( $args['type'] ) ? (string) $args['type'] : '';
 		return array(
-			'user_id' => isset( $args['user_id'] ) ? absint( $args['user_id'] ) : 0,
+			'user_id'      => isset( $args['user_id'] ) ? absint( $args['user_id'] ) : 0,
+			'type'         => in_array( $type, array( 'direct', 'group' ), true ) ? $type : '',
+			'search'       => isset( $args['search'] ) ? mb_substr( trim( sanitize_text_field( (string) $args['search'] ) ), 0, 100 ) : '',
+			'has_messages' => ! empty( $args['has_messages'] ) ? 1 : 0,
+		);
+	}
+
+	/**
+	 * SQL filter shared by the thread list and its count (thread alias `t`).
+	 *
+	 * @param array $normalized Output of normalize_threads_args().
+	 * @return string Prepared WHERE fragment starting with AND.
+	 */
+	private function threads_filter_sql( array $normalized ): string {
+		global $wpdb;
+
+		$search = $normalized['search'];
+
+		// Search hits the saved group name or any other member's display name.
+		return $wpdb->prepare(
+			" AND ( %s = '' OR t.type = %s )
+			AND ( %d = 0 OR t.last_message_id IS NOT NULL )
+			AND ( %s = '' OR t.title LIKE %s OR EXISTS (
+				SELECT 1 FROM %i sp INNER JOIN %i su ON su.ID = sp.user_id
+				WHERE sp.thread_id = t.id AND sp.user_id <> %d AND su.display_name LIKE %s
+			) )",
+			$normalized['type'],
+			$normalized['type'],
+			$normalized['has_messages'],
+			$search,
+			'%' . $wpdb->esc_like( $search ) . '%',
+			$wpdb->base_prefix . 'compro_message_participants',
+			$wpdb->users,
+			$normalized['user_id'],
+			'%' . $wpdb->esc_like( $search ) . '%'
 		);
 	}
 
@@ -1157,22 +1272,23 @@ class Messages extends WP_REST_Controller {
 		$threads_table      = $wpdb->base_prefix . 'compro_message_threads';
 		$participants_table = $wpdb->base_prefix . 'compro_message_participants';
 
-		$user_id = $this->normalize_threads_args( $args )['user_id'];
+		$normalized = $this->normalize_threads_args( $args );
+		$user_id    = $normalized['user_id'];
 
-		$cache_key = compro_cache_key( 'Messages::get_threads_total', array( $user_id ) );
+		$cache_key = compro_cache_key( 'Messages::get_threads_total', array( $user_id, $normalized['type'], $normalized['search'], $normalized['has_messages'] ) );
 		$cached    = wp_cache_get( $cache_key, COMPRO_CACHE_GROUP, false, $found );
 		if ( ! $found ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
-			$cached = $wpdb->get_var(
-				$wpdb->prepare(
-					'SELECT COUNT(DISTINCT t.id) FROM %i t
-					INNER JOIN %i p ON p.thread_id = t.id
-					WHERE p.user_id = %d',
-					$threads_table,
-					$participants_table,
-					$user_id
-				)
+			$head = $wpdb->prepare(
+				'SELECT COUNT(DISTINCT t.id) FROM %i t
+				INNER JOIN %i p ON p.thread_id = t.id
+				WHERE p.user_id = %d',
+				$threads_table,
+				$participants_table,
+				$user_id
 			);
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared -- Every part is prepared above.
+			$cached = $wpdb->get_var( $head . $this->threads_filter_sql( $normalized ) );
 			wp_cache_set( $cache_key, $cached, COMPRO_CACHE_GROUP );
 		}
 		return (int) $cached;
@@ -1704,9 +1820,11 @@ class Messages extends WP_REST_Controller {
 
 		// Viewer's read cursor.
 		$viewer_last_read = 0;
+		$viewer_role      = '';
 		foreach ( $participants as $p ) {
 			if ( $p['id'] === $user_id ) {
 				$viewer_last_read = (int) $p['last_read_message_id'];
+				$viewer_role      = (string) $p['role'];
 				break;
 			}
 		}
@@ -1733,10 +1851,17 @@ class Messages extends WP_REST_Controller {
 			$other_username = (string) $cached;
 		}
 
+		$title = $row->title ?: ( $other['name'] ?? '' );
+		if ( 'group' === $row->type ) {
+			$title = $this->get_group_title( $row, $participants, $user_id );
+		}
+
 		return array(
 			'id'              => (int) $row->id,
 			'type'            => $row->type,
-			'title'           => $row->title ?: ( $other['name'] ?? '' ),
+			'title'           => $title,
+			'custom_title'    => (string) $row->title,
+			'viewer_role'     => $viewer_role,
 			'avatar'          => $other['avatar'] ?? null,
 			'other_user_id'   => $other['id'] ?? null,
 			'other_username'  => $other_username ?: '',
@@ -1775,14 +1900,17 @@ class Messages extends WP_REST_Controller {
 		if ( is_array( $meta ) ) {
 			// New format: meta_data.attachments = [{ url, id, name, ext, type }, ...]
 			if ( isset( $meta['attachments'] ) && is_array( $meta['attachments'] ) ) {
-				foreach ( $meta['attachments'] as $att ) {
+				foreach ( $meta['attachments'] as $i => $att ) {
 					$url = isset( $att['url'] ) ? (string) $att['url'] : '';
 					if ( $url === '' ) {
 						continue;
 					}
 					$id   = isset( $att['id'] )   ? (int) $att['id'] : 0;
-					$name = isset( $att['name'] ) ? (string) $att['name'] : basename( wp_parse_url( $url, PHP_URL_PATH ) ?: $url );
+					$name = isset( $att['name'] ) ? (string) $att['name'] : wp_basename( wp_parse_url( $url, PHP_URL_PATH ) ?: $url );
 					$ext  = isset( $att['ext'] )  ? (string) $att['ext']  : strtolower( pathinfo( $url, PATHINFO_EXTENSION ) );
+					// Private message files are only handed out through the access-checked address.
+					$url                              = Message_Files::get_instance()->display_url( (array) $att, (int) $row->id );
+					$meta['attachments'][ $i ]['url'] = $url;
 					if ( ( $att['type'] ?? '' ) === 'image' ) {
 						$images[] = array(
 							'id'  => $id ?: $url,
@@ -1806,7 +1934,7 @@ class Messages extends WP_REST_Controller {
 				// Legacy single-attachment format — convert on the fly.
 				$url  = (string) $meta['attachment_url'];
 				$id   = isset( $meta['attachment_id'] ) ? (int) $meta['attachment_id'] : 0;
-				$name = basename( wp_parse_url( $url, PHP_URL_PATH ) ?: $url );
+				$name = wp_basename( wp_parse_url( $url, PHP_URL_PATH ) ?: $url );
 				$ext  = strtolower( pathinfo( $url, PATHINFO_EXTENSION ) );
 				if ( in_array( $ext, array( 'jpg', 'jpeg', 'png', 'gif', 'webp' ), true ) ) {
 					$images[] = array( 'id' => $id ?: $url, 'url' => $url, 'alt' => $name );
@@ -1825,6 +1953,11 @@ class Messages extends WP_REST_Controller {
 			}
 		}
 
+		$content = compro_strip_mention_emails( (string) $row->content );
+		if ( 'system' === $row->message_type ) {
+			$content = esc_html( $this->get_system_text( is_array( $meta ) ? $meta : array() ) );
+		}
+
 		return array(
 			'id'             => (int) $row->id,
 			'thread_id'      => (int) $row->thread_id,
@@ -1832,9 +1965,10 @@ class Messages extends WP_REST_Controller {
 			'sender_name'    => $sender_name,
 			'sender_avatar'  => $sender_avatar,
 			'message_type'   => $row->message_type,
-			'content'        => compro_strip_mention_emails( (string) $row->content ),
+			'content'        => $content,
 			'images'         => $images,
 			'files'          => $files,
+			'embeds'         => 'system' === $row->message_type ? array() : $this->get_message_embeds( $content ),
 			'meta_data'      => $meta,
 			'is_mine'        => $sender_id === get_current_user_id(),
 			'time_ago'       => $time_ago,
@@ -1842,5 +1976,679 @@ class Messages extends WP_REST_Controller {
 			'updated_at'     => isset( $row->updated_at ) ? $row->updated_at : null,
 			'date'           => $row->created_at,
 		);
+	}
+
+	// -----------------------------------------------------------------------
+	// Group chats
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Register the group chat routes.
+	 *
+	 * @return void
+	 */
+	private function register_group_routes(): void {
+		$user_ids_arg = array(
+			'type'     => 'array',
+			'required' => true,
+			'items'    => array( 'type' => 'integer' ),
+		);
+
+		// POST /messages/groups
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/groups',
+			array(
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'create_group' ),
+					'permission_callback' => array( $this, 'is_logged_in' ),
+					'args'                => array(
+						'title'    => array(
+							'type'    => 'string',
+							'default' => '',
+						),
+						'user_ids' => $user_ids_arg,
+					),
+				),
+			)
+		);
+
+		// POST /messages/threads/{thread_id}/participants
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/threads/(?P<thread_id>[\d]+)/participants',
+			array(
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'add_group_participants' ),
+					'permission_callback' => array( $this, 'group_admin_permissions_check' ),
+					'args'                => array(
+						'user_ids' => $user_ids_arg,
+					),
+				),
+			)
+		);
+
+		// DELETE /messages/threads/{thread_id}/participants/{user_id}
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/threads/(?P<thread_id>[\d]+)/participants/(?P<user_id>[\d]+)',
+			array(
+				array(
+					'methods'             => WP_REST_Server::DELETABLE,
+					'callback'            => array( $this, 'remove_group_participant' ),
+					'permission_callback' => array( $this, 'remove_participant_permissions_check' ),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Most members a group chat may have, creator included.
+	 *
+	 * @return int
+	 */
+	private function get_group_max_members(): int {
+		/**
+		 * Filters the maximum number of members in a group chat.
+		 *
+		 * @param int $max Maximum members, creator included.
+		 */
+		return max( 3, (int) apply_filters( 'compro_message_group_max_members', 50 ) );
+	}
+
+	/**
+	 * Permission check: participant of a group thread (any role).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return bool|WP_Error
+	 */
+	private function group_member_permissions_check( WP_REST_Request $request ): bool|WP_Error {
+		$allowed = $this->thread_participant_permissions_check( $request );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+
+		$thread = $this->get_thread_row( (int) $request->get_param( 'thread_id' ) );
+		if ( ! $thread || 'group' !== $thread->type ) {
+			return new WP_Error( 'compro_not_group', __( 'This is not a group chat.', 'truecommunity' ), array( 'status' => 400 ) );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Permission check: group admin (rename, add or remove members).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return bool|WP_Error
+	 */
+	public function group_admin_permissions_check( WP_REST_Request $request ): bool|WP_Error {
+		$allowed = $this->group_member_permissions_check( $request );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+
+		if ( 'admin' !== $this->get_participant_role( (int) $request->get_param( 'thread_id' ), get_current_user_id() ) ) {
+			return new WP_Error( 'rest_forbidden', __( 'Only a group admin can do this.', 'truecommunity' ), array( 'status' => 403 ) );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Permission check for removing a member: anyone may leave, only an admin removes others.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return bool|WP_Error
+	 */
+	public function remove_participant_permissions_check( WP_REST_Request $request ): bool|WP_Error {
+		if ( (int) $request->get_param( 'user_id' ) === get_current_user_id() ) {
+			return $this->group_member_permissions_check( $request );
+		}
+
+		return $this->group_admin_permissions_check( $request );
+	}
+
+	/**
+	 * POST /messages/groups — create a group chat with the current user as admin.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function create_group( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		global $wpdb;
+
+		$user_id = get_current_user_id();
+		$title   = $this->sanitize_group_title( (string) $request->get_param( 'title' ) );
+
+		$member_ids = $this->validate_new_members( (array) $request->get_param( 'user_ids' ), $user_id, array( $user_id ) );
+		if ( is_wp_error( $member_ids ) ) {
+			return $member_ids;
+		}
+
+		if ( count( $member_ids ) < 2 ) {
+			return new WP_Error( 'compro_group_too_small', __( 'Choose at least two people for a group chat.', 'truecommunity' ), array( 'status' => 400 ) );
+		}
+
+		$now = current_time( 'mysql' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$inserted = $wpdb->insert(
+			$wpdb->base_prefix . 'compro_message_threads',
+			array(
+				'type'            => 'group',
+				'title'           => '' !== $title ? $title : null,
+				'creator_user_id' => $user_id,
+				'created_at'      => $now,
+			),
+			array( '%s', '%s', '%d', '%s' )
+		);
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+
+		$thread_id = $inserted ? (int) $wpdb->insert_id : 0;
+		if ( ! $thread_id ) {
+			return new WP_Error( 'thread_failed', __( 'Could not create the group chat.', 'truecommunity' ), array( 'status' => 500 ) );
+		}
+
+		$this->insert_participant( $thread_id, $user_id, 'admin', 0 );
+		foreach ( $member_ids as $member_id ) {
+			$this->insert_participant( $thread_id, $member_id, 'member', 0 );
+		}
+
+		$this->add_system_message( $thread_id, $user_id, array( 'event' => 'created' ) );
+
+		return new WP_REST_Response(
+			array( 'item' => $this->prepare_thread( $this->get_thread_row( $thread_id ), $user_id ) ),
+			201
+		);
+	}
+
+	/**
+	 * PATCH /messages/threads/{thread_id} — rename a group (empty title clears the name).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function update_group( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		global $wpdb;
+
+		$user_id   = get_current_user_id();
+		$thread_id = (int) $request->get_param( 'thread_id' );
+		$title     = $this->sanitize_group_title( (string) $request->get_param( 'title' ) );
+		$thread    = $this->get_thread_row( $thread_id );
+
+		if ( (string) $thread->title !== $title ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+			$updated = $wpdb->update(
+				$wpdb->base_prefix . 'compro_message_threads',
+				array( 'title' => '' !== $title ? $title : null ),
+				array( 'id' => $thread_id )
+			);
+			wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+
+			if ( false === $updated ) {
+				return new WP_Error( 'update_failed', __( 'Could not rename the group chat.', 'truecommunity' ), array( 'status' => 500 ) );
+			}
+
+			$this->add_system_message( $thread_id, $user_id, array( 'event' => 'renamed', 'title' => $title ) );
+		}
+
+		return new WP_REST_Response(
+			array( 'item' => $this->prepare_thread( $this->get_thread_row( $thread_id ), $user_id ) ),
+			200
+		);
+	}
+
+	/**
+	 * POST /messages/threads/{thread_id}/participants — add people to a group.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function add_group_participants( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$user_id   = get_current_user_id();
+		$thread_id = (int) $request->get_param( 'thread_id' );
+		$current   = wp_list_pluck( $this->get_participants( $thread_id ), 'id' );
+
+		$member_ids = $this->validate_new_members( (array) $request->get_param( 'user_ids' ), $user_id, $current );
+		if ( is_wp_error( $member_ids ) ) {
+			return $member_ids;
+		}
+
+		if ( empty( $member_ids ) ) {
+			return new WP_Error( 'compro_no_new_members', __( 'Everyone you chose is already in this group.', 'truecommunity' ), array( 'status' => 400 ) );
+		}
+
+		// New members see the history but only the "added" notice counts as unread.
+		$thread    = $this->get_thread_row( $thread_id );
+		$last_read = (int) $thread->last_message_id;
+		foreach ( $member_ids as $member_id ) {
+			$this->insert_participant( $thread_id, $member_id, 'member', $last_read );
+		}
+
+		$this->add_system_message( $thread_id, $user_id, array( 'event' => 'added', 'users' => $member_ids ) );
+
+		return new WP_REST_Response(
+			array( 'item' => $this->prepare_thread( $this->get_thread_row( $thread_id ), $user_id ) ),
+			200
+		);
+	}
+
+	/**
+	 * DELETE /messages/threads/{thread_id}/participants/{user_id} — remove a member, or leave.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function remove_group_participant( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		global $wpdb;
+
+		$user_id   = get_current_user_id();
+		$thread_id = (int) $request->get_param( 'thread_id' );
+		$target_id = (int) $request->get_param( 'user_id' );
+		$leaving   = $target_id === $user_id;
+		$table     = $wpdb->base_prefix . 'compro_message_participants';
+
+		if ( ! $this->user_in_thread( $thread_id, $target_id ) ) {
+			return new WP_Error( 'not_found', __( 'This person is not in the group.', 'truecommunity' ), array( 'status' => 404 ) );
+		}
+
+		$was_admin = 'admin' === $this->get_participant_role( $thread_id, $target_id );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$deleted = $wpdb->delete(
+			$table,
+			array(
+				'thread_id' => $thread_id,
+				'user_id'   => $target_id,
+			),
+			array( '%d', '%d' )
+		);
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+
+		if ( ! $deleted ) {
+			return new WP_Error( 'delete_failed', __( 'Could not update the group members.', 'truecommunity' ), array( 'status' => 500 ) );
+		}
+
+		$event = $leaving
+			? array( 'event' => 'left' )
+			: array( 'event' => 'removed', 'users' => array( $target_id ) );
+
+		// A group is never left without an admin: the longest-standing member takes over.
+		$remaining = $this->get_participants( $thread_id );
+		if ( $was_admin && $remaining && ! in_array( 'admin', wp_list_pluck( $remaining, 'role' ), true ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin custom table; no WP API available.
+			$next_admin = (int) $wpdb->get_var(
+				$wpdb->prepare( 'SELECT user_id FROM %i WHERE thread_id = %d ORDER BY joined_at ASC, id ASC LIMIT 1', $table, $thread_id )
+			);
+			if ( $next_admin ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+				$wpdb->update(
+					$table,
+					array( 'role' => 'admin' ),
+					array(
+						'thread_id' => $thread_id,
+						'user_id'   => $next_admin,
+					)
+				);
+				wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+				$event['new_admin'] = $next_admin;
+			}
+		}
+
+		if ( $remaining ) {
+			$this->add_system_message( $thread_id, $user_id, $event );
+		}
+
+		if ( $leaving ) {
+			return new WP_REST_Response(
+				array(
+					'success'      => true,
+					'thread_id'    => $thread_id,
+					'total_unread' => $this->compute_total_unread( $user_id ),
+				),
+				200
+			);
+		}
+
+		return new WP_REST_Response(
+			array( 'item' => $this->prepare_thread( $this->get_thread_row( $thread_id ), $user_id ) ),
+			200
+		);
+	}
+
+	/**
+	 * Validate people being put in a group.
+	 *
+	 * @param array $user_ids Requested user IDs.
+	 * @param int   $actor_id User doing the adding.
+	 * @param int[] $existing IDs already in the group.
+	 * @return int[]|WP_Error New member IDs (existing members dropped).
+	 */
+	private function validate_new_members( array $user_ids, int $actor_id, array $existing ): array|WP_Error {
+		$existing = array_map( 'intval', $existing );
+		$new_ids  = array();
+		foreach ( $user_ids as $raw_id ) {
+			$id = absint( $raw_id );
+			if ( $id && ! in_array( $id, $existing, true ) && ! in_array( $id, $new_ids, true ) ) {
+				$new_ids[] = $id;
+			}
+		}
+
+		foreach ( $new_ids as $id ) {
+			$user = get_userdata( $id );
+			if ( ! $user ) {
+				return new WP_Error( 'no_user', __( 'One of the people you chose no longer exists.', 'truecommunity' ), array( 'status' => 404 ) );
+			}
+
+			if ( $this->is_blocked_between( $actor_id, $id ) ) {
+				return new WP_Error(
+					'compro_user_blocked',
+					/* translators: %s: member display name. */
+					sprintf( __( 'You cannot add %s to a group chat.', 'truecommunity' ), $user->display_name ),
+					array( 'status' => 403 )
+				);
+			}
+		}
+
+		$max = $this->get_group_max_members();
+		if ( count( $existing ) + count( $new_ids ) > $max ) {
+			return new WP_Error(
+				'compro_group_too_big',
+				/* translators: %d: maximum number of members. */
+				sprintf( __( 'A group chat can have up to %d people.', 'truecommunity' ), $max ),
+				array( 'status' => 400 )
+			);
+		}
+
+		return $new_ids;
+	}
+
+	/**
+	 * Trim a group name to plain text of at most 100 characters.
+	 *
+	 * @param string $title Raw title.
+	 * @return string
+	 */
+	private function sanitize_group_title( string $title ): string {
+		return trim( mb_substr( sanitize_text_field( $title ), 0, 100 ) );
+	}
+
+	/**
+	 * Add a participant row.
+	 *
+	 * @param int    $thread_id Thread ID.
+	 * @param int    $user_id   User ID.
+	 * @param string $role      'admin' or 'member'.
+	 * @param int    $last_read Read cursor to start from.
+	 * @return void
+	 */
+	private function insert_participant( int $thread_id, int $user_id, string $role, int $last_read ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$wpdb->insert(
+			$wpdb->base_prefix . 'compro_message_participants',
+			array(
+				'thread_id'            => $thread_id,
+				'user_id'              => $user_id,
+				'last_read_message_id' => $last_read,
+				'role'                 => $role,
+				'joined_at'            => current_time( 'mysql' ),
+			),
+			array( '%d', '%d', '%d', '%s', '%s' )
+		);
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+	}
+
+	/**
+	 * A participant's role in a thread ('' when not a participant).
+	 *
+	 * @param int $thread_id Thread ID.
+	 * @param int $user_id   User ID.
+	 * @return string
+	 */
+	private function get_participant_role( int $thread_id, int $user_id ): string {
+		foreach ( $this->get_participants( $thread_id ) as $participant ) {
+			if ( $participant['id'] === $user_id ) {
+				return (string) $participant['role'];
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * Post a group activity notice and move the thread's last-message pointers to it.
+	 *
+	 * @param int   $thread_id Thread ID.
+	 * @param int   $actor_id  User who did the change.
+	 * @param array $event     Keys: event, users?, title?, new_admin?.
+	 * @return int Message ID, or 0 on failure.
+	 */
+	private function add_system_message( int $thread_id, int $actor_id, array $event ): int {
+		global $wpdb;
+
+		$now             = current_time( 'mysql' );
+		$event['actor'] = $actor_id;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$inserted = $wpdb->insert(
+			$wpdb->base_prefix . 'compro_messages',
+			array(
+				'thread_id'      => $thread_id,
+				'sender_user_id' => $actor_id,
+				'message_type'   => 'system',
+				'content'        => '',
+				'meta_data'      => wp_json_encode( array( 'system' => $event ) ),
+				'created_at'     => $now,
+			)
+		);
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+
+		$message_id = $inserted ? (int) $wpdb->insert_id : 0;
+		if ( ! $message_id ) {
+			return 0;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$wpdb->update(
+			$wpdb->base_prefix . 'compro_message_threads',
+			array(
+				'last_message_id' => $message_id,
+				'last_message_at' => $now,
+			),
+			array( 'id' => $thread_id )
+		);
+
+		// The actor has seen their own change.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$wpdb->update(
+			$wpdb->base_prefix . 'compro_message_participants',
+			array( 'last_read_message_id' => $message_id ),
+			array(
+				'thread_id' => $thread_id,
+				'user_id'   => $actor_id,
+			)
+		);
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+
+		return $message_id;
+	}
+
+	/**
+	 * Readable text of a group activity notice.
+	 *
+	 * @param array $meta Decoded message meta_data.
+	 * @return string
+	 */
+	private function get_system_text( array $meta ): string {
+		$event = isset( $meta['system'] ) && is_array( $meta['system'] ) ? $meta['system'] : array();
+		$name  = static function ( $id ) {
+			$display = $id ? get_the_author_meta( 'display_name', (int) $id ) : '';
+			return '' !== $display ? $display : __( 'A former member', 'truecommunity' );
+		};
+
+		$actor = $name( $event['actor'] ?? 0 );
+		$users = wp_sprintf( '%l', array_map( $name, (array) ( $event['users'] ?? array() ) ) );
+
+		switch ( $event['event'] ?? '' ) {
+			case 'created':
+				/* translators: %s: member name. */
+				$text = sprintf( __( '%s created the group.', 'truecommunity' ), $actor );
+				break;
+			case 'added':
+				/* translators: 1: member name, 2: list of member names. */
+				$text = sprintf( __( '%1$s added %2$s.', 'truecommunity' ), $actor, $users );
+				break;
+			case 'removed':
+				/* translators: 1: member name, 2: list of member names. */
+				$text = sprintf( __( '%1$s removed %2$s.', 'truecommunity' ), $actor, $users );
+				break;
+			case 'left':
+				/* translators: %s: member name. */
+				$text = sprintf( __( '%s left the group.', 'truecommunity' ), $actor );
+				break;
+			case 'joined':
+				/* translators: %s: list of member names. */
+				$text = sprintf( __( '%s joined the group.', 'truecommunity' ), $users );
+				break;
+			case 'renamed':
+				$text = '' !== (string) ( $event['title'] ?? '' )
+					/* translators: 1: member name, 2: new group name. */
+					? sprintf( __( '%1$s named the group "%2$s".', 'truecommunity' ), $actor, $event['title'] )
+					/* translators: %s: member name. */
+					: sprintf( __( '%s removed the group name.', 'truecommunity' ), $actor );
+				break;
+			default:
+				$text = '';
+		}
+
+		if ( ! empty( $event['new_admin'] ) ) {
+			/* translators: %s: member name. */
+			$text .= ' ' . sprintf( __( '%s is now the group admin.', 'truecommunity' ), $name( $event['new_admin'] ) );
+		}
+
+		return trim( $text );
+	}
+
+	/**
+	 * Group name for a viewer: the saved name, else the other members' names.
+	 *
+	 * @param object $row          Thread row.
+	 * @param array  $participants Prepared participants.
+	 * @param int    $user_id      Viewer ID.
+	 * @return string
+	 */
+	private function get_group_title( object $row, array $participants, int $user_id ): string {
+		if ( ! empty( $row->title ) ) {
+			return (string) $row->title;
+		}
+
+		$names = array();
+		foreach ( $participants as $participant ) {
+			if ( $participant['id'] !== $user_id && '' !== (string) $participant['name'] ) {
+				$names[] = $participant['name'];
+			}
+		}
+
+		if ( ! $names ) {
+			return __( 'Group chat', 'truecommunity' );
+		}
+
+		if ( count( $names ) > 3 ) {
+			$more = count( $names ) - 3;
+			/* translators: 1: three member names, 2: number of other members. */
+			return sprintf( _n( '%1$s and %2$d other', '%1$s and %2$d others', $more, 'truecommunity' ), implode( ', ', array_slice( $names, 0, 3 ) ), $more );
+		}
+
+		return wp_sprintf( '%l', $names );
+	}
+
+	/**
+	 * Video players for YouTube, Vimeo and Dailymotion links in a message, like BuddyBoss' message embeds.
+	 *
+	 * @param string $content Message HTML.
+	 * @return array[] Up to three { url, embedUrl, provider } items, in link order.
+	 */
+	private function get_message_embeds( string $content ): array {
+		if ( ! preg_match_all( '/<a\s[^>]*href=(["\'])(.*?)\1/i', $content, $matches ) ) {
+			return array();
+		}
+
+		$embeds = array();
+		foreach ( array_unique( $matches[2] ) as $href ) {
+			$url   = html_entity_decode( (string) $href, ENT_QUOTES, 'UTF-8' );
+			$embed = $this->get_message_embed_url( $url );
+			if ( $embed ) {
+				$embeds[] = array_merge( array( 'url' => esc_url_raw( $url ) ), $embed );
+			}
+			if ( count( $embeds ) >= 3 ) {
+				break;
+			}
+		}
+
+		return $embeds;
+	}
+
+	/**
+	 * Player address for a supported video link.
+	 *
+	 * @param string $url Link address.
+	 * @return array{embedUrl:string, provider:string}|null Null when the link is not a supported video.
+	 */
+	private function get_message_embed_url( string $url ): ?array {
+		$parts = wp_parse_url( $url );
+		$host  = strtolower( preg_replace( '/^(www|m)\./', '', (string) ( $parts['host'] ?? '' ) ) );
+		$path  = (string) ( $parts['path'] ?? '' );
+		wp_parse_str( (string) ( $parts['query'] ?? '' ), $query );
+
+		if ( 'youtube.com' === $host || 'youtu.be' === $host || 'youtube-nocookie.com' === $host ) {
+			$id = '';
+			if ( 'youtu.be' === $host && preg_match( '#^/([\w-]{11})#', $path, $m ) ) {
+				$id = $m[1];
+			} elseif ( '/watch' === $path && isset( $query['v'] ) && preg_match( '/^[\w-]{11}$/', (string) $query['v'] ) ) {
+				$id = (string) $query['v'];
+			} elseif ( preg_match( '#^/(?:shorts|live|embed)/([\w-]{11})#', $path, $m ) ) {
+				$id = $m[1];
+			}
+			if ( '' === $id ) {
+				return null;
+			}
+
+			// Start time: t=90, t=90s or t=1m30s.
+			$start = 0;
+			if ( isset( $query['t'] ) && preg_match( '/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/', (string) $query['t'], $t ) ) {
+				$start = (int) ( $t[1] ?? 0 ) * 3600 + (int) ( $t[2] ?? 0 ) * 60 + (int) ( $t[3] ?? 0 );
+			}
+
+			return array(
+				'embedUrl' => 'https://www.youtube.com/embed/' . $id . ( $start ? '?start=' . $start : '' ),
+				'provider' => 'youtube',
+			);
+		}
+
+		if ( 'vimeo.com' === $host || 'player.vimeo.com' === $host ) {
+			if ( ! preg_match( '#^/(?:video/)?(\d+)(?:/([a-f0-9]+))?#', $path, $m ) ) {
+				return null;
+			}
+			// Unlisted videos need their privacy hash.
+			$hash = ! empty( $m[2] ) ? $m[2] : ( isset( $query['h'] ) && preg_match( '/^[a-f0-9]+$/', (string) $query['h'] ) ? (string) $query['h'] : '' );
+
+			return array(
+				'embedUrl' => 'https://player.vimeo.com/video/' . $m[1] . ( $hash ? '?h=' . $hash : '' ),
+				'provider' => 'vimeo',
+			);
+		}
+
+		if ( ( 'dailymotion.com' === $host && preg_match( '#^/(?:embed/)?video/([a-z0-9]+)#i', $path, $m ) ) || ( 'dai.ly' === $host && preg_match( '#^/([a-z0-9]+)#i', $path, $m ) ) ) {
+			return array(
+				'embedUrl' => 'https://www.dailymotion.com/embed/video/' . $m[1],
+				'provider' => 'dailymotion',
+			);
+		}
+
+		return null;
 	}
 }

@@ -1525,7 +1525,7 @@ class Post_Comment extends WP_REST_Controller {
 					'id'   => $image_id,
 					'url'  => $image_url,
 					'alt'  => get_post_meta( $image_id, '_wp_attachment_image_alt', true ),
-					'name' => get_the_title( $image_id ),
+					'name' => compro_plain_title( $image_id ),
 					'date' => get_post_field( 'post_date', $image_id ),
 				);
 			}
@@ -1555,7 +1555,7 @@ class Post_Comment extends WP_REST_Controller {
 				$file_info = array(
 					'id'       => $file_id,
 					'url'      => $file_url,
-					'name'     => get_the_title( $file_id ),
+					'name'     => compro_plain_title( $file_id ),
 					'mime'     => get_post_mime_type( $file_id ),
 					// The app reads mimeType/size; keep 'mime' for older clients.
 					'mimeType' => get_post_mime_type( $file_id ),

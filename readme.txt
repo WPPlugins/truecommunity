@@ -4,7 +4,7 @@ Tags: community, lms, courses, social network, groups
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 0.1.4
+Stable tag: 0.1.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -18,7 +18,7 @@ Instead of stitching together a community plugin, a separate LMS plugin and a me
 
 Use it to build a course community, a membership community, a coaching or cohort program, a customer or support community, a school or academy space, or a niche social network.
 
-[Features](https://truecommunitypro.com/) | [Comparison](https://truecommunitypro.com/free-vs-pro/) | [Docs](https://truecommunitypro.com/docs/) | [Pricing](https://truecommunitypro.com/pricing/)
+[Features](https://truecommunitypro.com/) | [Comparison](https://truecommunitypro.com/free-vs-pro/) | [Docs](https://truecommunitypro.com/docs/) | [Pricing](https://truecommunitypro.com/pricing/) | [Demo](https://truecommunitypro.com/?sandbox)
 
 [youtube https://www.youtube.com/watch?v=_zbAovOEfyM]
 
@@ -337,7 +337,24 @@ TrueCommunity does not call any external service on its own and sends nothing in
 
 == Changelog ==
 
-= 0.1.4 =
+= 0.1.5 - 2026-11-19 =
+* New: Group chats. Pick more than one person in New message to start a group, give it a name if you like, and chat together. Group admins can rename the group and add or remove people, and anyone can leave. If the admin leaves, the longest-standing member takes over. Blocking someone closes only your direct chat with them; group chats you share stay open.
+* New: A single conversation list for direct messages and group chats, with search by group name or member name.
+* New: A Message button on member profiles.
+* New: YouTube, Vimeo and Dailymotion links in messages play right in the conversation.
+* New: Files and images sent in messages are private. Only people in the conversation can open them, and they no longer show in the Media Library. Files sent before this update are moved to private storage in the background, except files also used in a post, comment or page.
+* New: Quizzes can show a separate message when an answer is wrong ("Message for a wrong answer" in the question editor).
+* New: Course admins can delete a course from its card menu. Deleting a course also removes its sections, lessons, quizzes, members and progress.
+* Improvement: Passing the quiz in a lesson now completes the lesson.
+* Improvement: Course steps unlock in the same order as LearnDash: a lesson's topics and quizzes come before the lesson itself is marked done. Course progress counts lessons, topics and quizzes, and never shows 100% while a step is still open.
+* Improvement: Members who joined a course through a group lose that access when they leave the group, are removed or are blocked, unless another linked group still covers the course. Direct enrolments and progress are kept.
+* Improvement: Site administrators see every group in the groups list.
+* Fix: Titles with "&" and other special characters showed as HTML codes (such as "&#038;") in courses, notifications and the activity log.
+* Fix: On multisite, a user of another site in the network could use the community while logged in. Only the site's own users can now.
+* Developer: New REST routes for group chats: `POST /messages/groups`, `PATCH /messages/threads/{id}`, `POST /messages/threads/{id}/participants` and `DELETE /messages/threads/{id}/participants/{user_id}`.
+* Developer: New hooks: `compro_message_group_max_members` (default 50), `compro_site_member_rest_namespaces`, `compro_keep_group_course_member`, `compro_completed_quiz_ids`, `compro_lesson_child_steps` and the `compro_group_member_removed` action.
+
+= 0.1.4 - 2026-11-11 =
 * New: Quick links on the Plugins screen. TrueCommunity now shows Settings (opens the plugin settings) and Docs (opens the documentation at truecommunitypro.com) right next to Deactivate.
 * New: An Upgrade link on the Plugins screen while TrueCommunity Pro is not installed. It is hidden once Pro is active.
 * New: Fresh plugin icon.
@@ -350,7 +367,7 @@ TrueCommunity does not call any external service on its own and sends nothing in
 * Developer: New PHP hooks: `compro_quiz_question_types`, `compro_quiz_question_saved`, `compro_quiz_save_question_options`, `compro_quiz_shape_question`, `compro_quiz_attempt_questions`, `compro_quiz_start_response`, `compro_quiz_submitted_answers`, `compro_quiz_graded_answer`, `compro_quiz_submission_passed`, `compro_quiz_time_taken`, `compro_quiz_submit_response`, `compro_quiz_response_data` and `compro_quiz_result_row`.
 * Developer: New JS hooks: `compro.quiz.questionTypes`, `compro.quiz.questionForm.options`, `compro.quiz.questionForm.fields`, `compro.quiz.questionForm.validate`, `compro.quiz.questionForm.showPoints`, `compro.quiz.questionItem.meta`, `compro.quiz.take.timer`, `compro.quiz.take.question`, `compro.quiz.take.questionMeta`, `compro.quiz.result.heading`, `compro.quiz.result.summary`, `compro.quiz.result.summaryClass`, `compro.quiz.review.itemClass` and `compro.quiz.review.answer`.
 
-= 0.1.3 =
+= 0.1.3 - 2026-11-02 =
 * New: Dashboard page. The TrueCommunity menu now opens on a dashboard with member, story, group and course numbers, a 30-day activity chart compared with the 30 days before, waiting group and course join requests, course activity, top contributors, popular groups, recent stories, newest members and module status.
 * New: Dashboard sections follow the Modules settings. A module that is off is marked or hidden.
 * New: Lesson and topic completions are now saved with a date, so the dashboard can show course activity over time. Counting starts from this update.
@@ -360,7 +377,7 @@ TrueCommunity does not call any external service on its own and sends nothing in
 * Fix: Removing the last attachment from a comment while editing now works.
 * Developer: New hooks for the dashboard: `compro_dashboard_stats`, `compro_dashboard_charts` filters and `compro_dashboard_tiles` action.
 
-= 0.1.2 =
+= 0.1.2 - 2026-10-24 =
 * New: Faster search for posts and comments using a dedicated search index.
 * New: Existing posts are indexed in the background after the update; until that finishes, search works the old way.
 * New: Each search word needs at least 3 letters. Shorter searches show a message instead of running.
@@ -374,14 +391,17 @@ TrueCommunity does not call any external service on its own and sends nothing in
 * Fix: A post with a very large number of replies could slow down or break the feed.
 * Developer: The stories REST API no longer includes a comment preview in each post by default. Add `include_comments=1` to the request to get it. Preview replies are capped at 20 (filter: `compro_story_preview_max_replies`).
 
-= 0.1.1 =
+= 0.1.1 - 2026-10-16 =
 * Fix: PostItems component filename case, so the plugin builds on case-sensitive systems.
 * Added screenshots and plugin directory assets.
 
-= 0.1.0 =
+= 0.1.0 - 2026-10-05 =
 * Initial release.
 
 == Upgrade Notice ==
+
+= 0.1.5 =
+Group chats, private message files, a wrong-answer message for quiz questions and LearnDash-style lesson order.
 
 = 0.1.4 =
 Plugins screen shortcuts, a faster feed and new quiz hooks for add-ons.

@@ -565,7 +565,7 @@ class Groups extends WP_REST_Controller {
 		}
 
 		$user   = get_userdata( $user_id );
-		$group_title = get_the_title( $post );
+		$group_title = compro_plain_title( $post );
 		$group_link  = get_permalink( $post );
 		$inviter_id  = get_current_user_id();
 		$inviter     = $inviter_id ? get_userdata( $inviter_id ) : null;
@@ -1357,7 +1357,7 @@ class Groups extends WP_REST_Controller {
 
 		$data = array(
 			'id'                           => $post->ID,
-			'title'                        => get_the_title( $post->ID ),
+			'title'                        => compro_plain_title( $post->ID ),
 			'slug'                         => $post->post_name,
 			'content'                      => wp_strip_all_tags( $post->post_content ),
 			'excerpt'                      => get_the_excerpt( $post->ID ),
@@ -1976,13 +1976,16 @@ class Groups extends WP_REST_Controller {
 					" AND ( compro_members.member_id IS NULL OR compro_members.status != %s )",
 					'blocked'
 				);
-				$where .= $wpdb->prepare(
-					" AND ( compro_privacy.privacy IS NULL OR compro_privacy.privacy != %s OR {$wpdb->posts}.post_author = %d OR compro_members.status = %s OR compro_members.status = %s )",
-					'locked',
-					$user_id,
-					'active',
-					'invited'
-				);
+				// Site admins see every group, like the single group page.
+				if ( ! current_user_can( 'manage_options' ) ) {
+					$where .= $wpdb->prepare(
+						" AND ( compro_privacy.privacy IS NULL OR compro_privacy.privacy != %s OR {$wpdb->posts}.post_author = %d OR compro_members.status = %s OR compro_members.status = %s )",
+						'locked',
+						$user_id,
+						'active',
+						'invited'
+					);
+				}
 			}
 
 			// For "created-groups": only groups where current user is the creator (post_author).
@@ -2046,7 +2049,7 @@ class Groups extends WP_REST_Controller {
 			if ( $post && 'compro_groups' === $post->post_type ) {
 				$out[] = array(
 					'id'    => (int) $post->ID,
-					'title' => get_the_title( $post ),
+					'title' => compro_plain_title( $post ),
 				);
 			}
 		}
@@ -2319,9 +2322,16 @@ class Groups extends WP_REST_Controller {
 
 		global $wpdb;
 		$table = $wpdb->prefix . 'compro_group_members';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin custom table; read just before the delete.
+		$member_ids = $wpdb->get_col( $wpdb->prepare( 'SELECT member_id FROM %i WHERE group_id = %d', $table, $post_id ) );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
 		$wpdb->delete( $table, array( 'group_id' => $post_id ), array( '%d' ) );
 		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+
+		foreach ( array_map( 'absint', (array) $member_ids ) as $member_id ) {
+			/** This action is documented in inc/classes/class-groups.php (delete_group_member). */
+			do_action( 'compro_group_member_removed', (int) $post_id, $member_id );
+		}
 	}
 
 	/**
@@ -3102,6 +3112,16 @@ class Groups extends WP_REST_Controller {
 			$this->log_group_action( 'group_member_removed', $current, $group_id, $member_id );
 		}
 
+		if ( $deleted ) {
+			/**
+			 * Fires when a member leaves a group or is removed from it.
+			 *
+			 * @param int $group_id  Group ID.
+			 * @param int $member_id Member who is no longer in the group.
+			 */
+			do_action( 'compro_group_member_removed', $group_id, $member_id );
+		}
+
 		$meta = $this->get_members_meta_data( 0, Settings\General::get_content_per_page(), array(
 			'group_id' => $group_id,
 			'status'   => 'active',
@@ -3399,7 +3419,7 @@ class Groups extends WP_REST_Controller {
 		$actor_name         = get_the_author_meta( 'display_name', $inviter_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $inviter_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$group_name         = get_the_title( $group_id );
+		$group_name         = compro_plain_title( $group_id );
 		$group_slug         = get_post_field( 'post_name', $group_id );
 		$group_url          = $community_base_url . '/groups/' . $group_slug;
 
@@ -3434,7 +3454,7 @@ class Groups extends WP_REST_Controller {
 		$actor_name         = get_the_author_meta( 'display_name', $user_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $user_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$group_name         = get_the_title( $group_id );
+		$group_name         = compro_plain_title( $group_id );
 		$group_slug         = get_post_field( 'post_name', $group_id );
 		$group_url          = $community_base_url . '/groups/' . $group_slug;
 
@@ -3469,7 +3489,7 @@ class Groups extends WP_REST_Controller {
 		$actor_name         = get_the_author_meta( 'display_name', $user_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $user_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$group_name         = get_the_title( $group_id );
+		$group_name         = compro_plain_title( $group_id );
 		$group_slug         = get_post_field( 'post_name', $group_id );
 		$group_url          = $community_base_url . '/groups/' . $group_slug;
 
@@ -3512,7 +3532,7 @@ class Groups extends WP_REST_Controller {
 		$actor_name         = get_the_author_meta( 'display_name', $actor_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $actor_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$group_name         = get_the_title( $group_id );
+		$group_name         = compro_plain_title( $group_id );
 		$group_slug         = get_post_field( 'post_name', $group_id );
 		$group_url          = $community_base_url . '/groups/' . $group_slug;
 
@@ -3555,7 +3575,7 @@ class Groups extends WP_REST_Controller {
 		$actor_name         = get_the_author_meta( 'display_name', $actor_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $actor_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$group_name         = get_the_title( $group_id );
+		$group_name         = compro_plain_title( $group_id );
 		$group_slug         = get_post_field( 'post_name', $group_id );
 		$group_url          = $community_base_url . '/groups/' . $group_slug;
 
@@ -3606,7 +3626,7 @@ class Groups extends WP_REST_Controller {
 		$actor_username = $user_profile->user_id_to_username( $actor_id );
 		$actor_url      = $community_base . '/u/' . $actor_username;
 
-		$group_title = $group_title_override ?: get_the_title( $group_id );
+		$group_title = $group_title_override ?: compro_plain_title( $group_id );
 		$group_slug  = get_post_field( 'post_name', $group_id );
 		$group_url   = ( $group_id && $group_slug ) ? $community_base . '/groups/' . $group_slug : '';
 

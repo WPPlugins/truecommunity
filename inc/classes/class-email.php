@@ -106,7 +106,7 @@ class Email {
 			return false;
 		}
 
-		$post_title = get_the_title( $post_id );
+		$post_title = compro_plain_title( $post_id );
 		// Stories CPT is not publicly queryable, so get_permalink() returns an empty
 		// URL. Build the community front-end post URL the same way notifications do.
 		$post_url = get_site_url() . '/' . COMPRO_COMMUNITY_SLUG . '/posts/' . $post_id;

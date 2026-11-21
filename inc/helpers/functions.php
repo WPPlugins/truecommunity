@@ -670,7 +670,7 @@ function compro_resolve_story_target( int $object_id ): array {
 	if ( ! in_array( $post->post_type, array( 'attachment', 'compro_video_embed' ), true ) ) {
 		return array(
 			'id'    => $object_id,
-			'title' => get_the_title( $object_id ),
+			'title' => compro_plain_title( $object_id ),
 		);
 	}
 
@@ -703,7 +703,7 @@ function compro_resolve_story_target( int $object_id ): array {
 	if ( empty( $parents ) ) {
 		return array(
 			'id'    => $object_id,
-			'title' => get_the_title( $object_id ),
+			'title' => compro_plain_title( $object_id ),
 		);
 	}
 
@@ -711,7 +711,7 @@ function compro_resolve_story_target( int $object_id ): array {
 
 	return array(
 		'id'    => $parent_id,
-		'title' => get_the_title( $parent_id ),
+		'title' => compro_plain_title( $parent_id ),
 	);
 }
 
@@ -868,4 +868,30 @@ function compro_cache_top_rows_per_post( callable $build_sql, array $ids ): arra
 	}
 
 	return $grouped;
+}
+
+/**
+ * A post title as plain text for REST responses: get_the_title() returns HTML
+ * ("&" becomes "&#038;"), while the app prints titles as text.
+ *
+ * @param int|WP_Post $post Post ID or object.
+ * @return string
+ */
+function compro_plain_title( $post ): string {
+	return html_entity_decode( (string) get_the_title( $post ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+}
+
+/**
+ * Whether a user belongs to the current site. On multisite a network user is
+ * logged in on every subsite, but only the site's own users are its members.
+ *
+ * @param int $user_id User ID.
+ * @return bool
+ */
+function compro_is_site_member( int $user_id ): bool {
+	if ( $user_id <= 0 ) {
+		return false;
+	}
+
+	return ! is_multisite() || is_super_admin( $user_id ) || is_user_member_of_blog( $user_id );
 }

@@ -36,7 +36,7 @@ trait Course_Notifications {
 		$actor_name         = get_the_author_meta( 'display_name', $inviter_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $inviter_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$course_name        = get_the_title( $course_id );
+		$course_name        = compro_plain_title( $course_id );
 		$course_slug        = get_post_field( 'post_name', $course_id );
 		$course_url         = $community_base_url . '/courses/' . $course_slug;
 
@@ -71,7 +71,7 @@ trait Course_Notifications {
 		$actor_name         = get_the_author_meta( 'display_name', $user_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $user_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$course_name        = get_the_title( $course_id );
+		$course_name        = compro_plain_title( $course_id );
 		$course_slug        = get_post_field( 'post_name', $course_id );
 		$course_url         = $community_base_url . '/courses/' . $course_slug;
 
@@ -106,7 +106,7 @@ trait Course_Notifications {
 		$actor_name         = get_the_author_meta( 'display_name', $actor_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $actor_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$course_name        = get_the_title( $course_id );
+		$course_name        = compro_plain_title( $course_id );
 		$course_slug        = get_post_field( 'post_name', $course_id );
 		$course_url         = $community_base_url . '/courses/' . $course_slug;
 
@@ -142,7 +142,7 @@ trait Course_Notifications {
 		$actor_name         = get_the_author_meta( 'display_name', $actor_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $actor_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$course_name        = get_the_title( $course_id );
+		$course_name        = compro_plain_title( $course_id );
 		$course_slug        = get_post_field( 'post_name', $course_id );
 		$course_url         = $community_base_url . '/courses/' . $course_slug;
 
@@ -192,7 +192,7 @@ trait Course_Notifications {
 		$actor_name         = get_the_author_meta( 'display_name', $user_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $user_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$course_name        = get_the_title( $course_id );
+		$course_name        = compro_plain_title( $course_id );
 		$course_slug        = get_post_field( 'post_name', $course_id );
 		$course_url         = $community_base_url . '/courses/' . $course_slug;
 
@@ -224,7 +224,7 @@ trait Course_Notifications {
 		}
 
 		$community_base_url = get_site_url() . '/' . COMPRO_COMMUNITY_SLUG;
-		$course_name        = get_the_title( $course_id );
+		$course_name        = compro_plain_title( $course_id );
 		$course_slug        = get_post_field( 'post_name', $course_id );
 		$course_url         = $community_base_url . '/courses/' . $course_slug;
 

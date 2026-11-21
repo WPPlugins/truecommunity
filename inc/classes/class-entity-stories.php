@@ -1630,7 +1630,7 @@ class Entity_Stories extends WP_REST_Controller {
 				$file_info = array(
 					'id'       => $file_id,
 					'url'      => $file_url,
-					'name'     => get_the_title( $file_id ),
+					'name'     => compro_plain_title( $file_id ),
 					'mime'     => get_post_mime_type( $file_id ),
 					// The app reads mimeType/size; keep 'mime' for older clients.
 					'mimeType' => get_post_mime_type( $file_id ),
@@ -2497,7 +2497,7 @@ class Entity_Stories extends WP_REST_Controller {
 		$actor_name         = get_the_author_meta( 'display_name', $actor_user_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $actor_user_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$story_title        = get_the_title( $story_id );
+		$story_title        = compro_plain_title( $story_id );
 		$story_url          = $community_base_url . '/posts/' . $story_id;
 
 		$meta_data = array(
@@ -2506,7 +2506,7 @@ class Entity_Stories extends WP_REST_Controller {
 		);
 
 		if ( $entity_id > 0 && 'group' === $entity_type ) {
-			$entity_name        = get_the_title( $entity_id );
+			$entity_name        = compro_plain_title( $entity_id );
 			$entity_slug        = get_post_field( 'post_name', $entity_id );
 			$entity_section     = 'groups';
 			$entity_url         = $community_base_url . '/' . $entity_section . '/' . $entity_slug;
@@ -2554,7 +2554,7 @@ class Entity_Stories extends WP_REST_Controller {
 		$actor_name         = get_the_author_meta( 'display_name', $actor_user_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $actor_user_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$entity_name        = get_the_title( $entity_id );
+		$entity_name        = compro_plain_title( $entity_id );
 		$entity_slug        = get_post_field( 'post_name', $entity_id );
 		$entity_section     = 'groups';
 		$entity_url         = $community_base_url . '/' . $entity_section . '/' . $entity_slug;
@@ -2606,7 +2606,7 @@ class Entity_Stories extends WP_REST_Controller {
 		$actor_name         = get_the_author_meta( 'display_name', $voter_user_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $voter_user_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$story_title        = get_the_title( $story_id );
+		$story_title        = compro_plain_title( $story_id );
 		$story_url          = $community_base_url . '/posts/' . $story_id;
 
 		$meta_data = array(
@@ -2615,7 +2615,7 @@ class Entity_Stories extends WP_REST_Controller {
 		);
 
 		if ( $entity_id > 0 && 'group' === $entity_type ) {
-			$entity_name         = get_the_title( $entity_id );
+			$entity_name         = compro_plain_title( $entity_id );
 			$entity_slug         = get_post_field( 'post_name', $entity_id );
 			$entity_section      = 'groups';
 			$entity_url          = $community_base_url . '/' . $entity_section . '/' . $entity_slug;
@@ -2647,7 +2647,7 @@ class Entity_Stories extends WP_REST_Controller {
 		$actor_username = $user_profile->user_id_to_username( $actor_id );
 		$actor_url      = $community_base . '/u/' . $actor_username;
 
-		$story_title = $story_title_override ?: get_the_title( $story_id );
+		$story_title = $story_title_override ?: compro_plain_title( $story_id );
 		$story_url   = $community_base . '/posts/' . $story_id;
 
 		$map = array(
@@ -2669,7 +2669,7 @@ class Entity_Stories extends WP_REST_Controller {
 		);
 
 		if ( $entity_id > 0 && 'group' === $entity_type ) {
-			$entity_name    = get_the_title( $entity_id );
+			$entity_name    = compro_plain_title( $entity_id );
 			$entity_slug    = get_post_field( 'post_name', $entity_id );
 			$entity_section = 'groups';
 			$entity_url     = $community_base . '/' . $entity_section . '/' . $entity_slug;

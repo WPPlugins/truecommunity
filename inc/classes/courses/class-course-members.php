@@ -1115,7 +1115,7 @@ trait Course_Members {
 
 		foreach ( $user_ids as $user_id ) {
 			$invited_user = get_userdata( $user_id );
-			if ( ! $invited_user ) {
+			if ( ! $invited_user || ! compro_is_site_member( $user_id ) ) {
 				$skipped[] = $user_id;
 				continue;
 			}
@@ -1210,7 +1210,7 @@ trait Course_Members {
 		}
 
 		$user         = get_userdata( $user_id );
-		$course_title = get_the_title( $post );
+		$course_title = compro_plain_title( $post );
 		$course_link  = get_permalink( $post );
 		$inviter_id   = get_current_user_id();
 		$inviter      = $inviter_id ? get_userdata( $inviter_id ) : null;

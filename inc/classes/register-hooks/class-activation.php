@@ -736,6 +736,7 @@ class Activation {
 			question_type varchar(20) NOT NULL DEFAULT 'single' COMMENT 'single, multiple, truefalse, short, fillblank, sorting, matching',
 			question_text text NOT NULL,
 			explanation text NULL COMMENT 'shown in answer review',
+			incorrect_explanation text NULL COMMENT 'shown instead of explanation on a wrong answer',
 			points int(11) NOT NULL DEFAULT 1,
 			menu_order int(11) NOT NULL DEFAULT 0,
 			status varchar(20) NOT NULL DEFAULT 'active' COMMENT 'active, inactive',

@@ -430,7 +430,7 @@ class Post_Sticky extends WP_REST_Controller {
 
 					$posts[] = array(
 						'id'        => $post->ID,
-						'title'     => get_the_title( $post->ID ),
+						'title'     => compro_plain_title( $post->ID ),
 						'content'   => get_the_content( null, false, $post->ID ),
 						'excerpt'   => get_the_excerpt( $post->ID ),
 						'date'      => get_the_date( 'c', $post->ID ),

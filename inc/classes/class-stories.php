@@ -1641,7 +1641,7 @@ class Stories extends WP_REST_Controller {
 	public function prepare_item_for_response( $post, $request ) {
 		$data = array(
 			'id'          => $post->ID,
-			'title'       => get_the_title( $post->ID ),
+			'title'       => compro_plain_title( $post->ID ),
 			'content'     => compro_strip_mention_emails( $post->post_content ),
 			'excerpt'     => get_the_excerpt( $post->ID ),
 			'date'        => $post->post_date,
@@ -1838,7 +1838,7 @@ class Stories extends WP_REST_Controller {
 					'id'   => $image_id,
 					'url'  => $image_url,
 					'alt'  => get_post_meta( $image_id, '_wp_attachment_image_alt', true ),
-					'name' => get_the_title( $image_id ),
+					'name' => compro_plain_title( $image_id ),
 					'date' => get_post_field( 'post_date', $image_id ),
 				);
 			}
@@ -1868,7 +1868,7 @@ class Stories extends WP_REST_Controller {
 				$file_info = array(
 					'id'       => $file_id,
 					'url'      => $file_url,
-					'name'     => get_the_title( $file_id ),
+					'name'     => compro_plain_title( $file_id ),
 					'mime'     => get_post_mime_type( $file_id ),
 					// The app reads mimeType/size; keep 'mime' for older clients.
 					'mimeType' => get_post_mime_type( $file_id ),
@@ -2526,7 +2526,7 @@ class Stories extends WP_REST_Controller {
 		$actor_name         = get_the_author_meta( 'display_name', $actor_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $actor_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$post_title         = get_the_title( $result_id );
+		$post_title         = compro_plain_title( $result_id );
 		$post_url           = $community_base_url . '/posts/' . $result_id;
 		// Activity visibility mirrors the story visibility so restricted stories stay out of other feeds.
 		$visibility_map = array(
@@ -2607,7 +2607,7 @@ class Stories extends WP_REST_Controller {
 		$actor_name         = get_the_author_meta( 'display_name', $voter_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $voter_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$post_title         = get_the_title( $post_id );
+		$post_title         = compro_plain_title( $post_id );
 		$post_url           = $community_base_url . '/posts/' . $post_id;
 
 		Activity_Logs::log( array(
@@ -2647,7 +2647,7 @@ class Stories extends WP_REST_Controller {
 		$actor_name         = get_the_author_meta( 'display_name', $actor_user_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $actor_user_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$story_title        = get_the_title( $story_id );
+		$story_title        = compro_plain_title( $story_id );
 		$story_url          = $community_base_url . '/posts/' . $story_id;
 
 		$story            = get_post( $story_id );
@@ -2702,7 +2702,7 @@ class Stories extends WP_REST_Controller {
 		$actor_name         = get_the_author_meta( 'display_name', $voter_user_id );
 		$actor_username     = \Compro\Classes\User_Profile::get_instance()->user_id_to_username( $voter_user_id );
 		$actor_url          = $community_base_url . '/u/' . $actor_username;
-		$story_title        = get_the_title( $story_id );
+		$story_title        = compro_plain_title( $story_id );
 		$story_url          = $community_base_url . '/posts/' . $story_id;
 
 		Notifications::add( array(

@@ -113,7 +113,7 @@ trait Course_Content {
 
 		return rest_ensure_response( array(
 			'id'         => $lesson->ID,
-			'title'      => get_the_title( $lesson->ID ),
+			'title'      => compro_plain_title( $lesson->ID ),
 			'section_id' => $section_id,
 			'course_id'  => $course_id,
 			'status'     => $lesson->post_status,
@@ -271,11 +271,15 @@ trait Course_Content {
 			 * @param array $lesson_ids  Lesson post IDs.
 			 * @param int   $course_id   Course post ID.
 			 */
-			$child_steps_by_lesson = (array) apply_filters(
-				'compro_lesson_child_steps',
-				array(),
-				array_map( 'intval', wp_list_pluck( $lesson_posts, 'ID' ) ),
-				$course_id
+			$child_steps_by_lesson = $this->attach_topic_quizzes(
+				(array) apply_filters(
+					'compro_lesson_child_steps',
+					array(),
+					array_map( 'intval', wp_list_pluck( $lesson_posts, 'ID' ) ),
+					$course_id
+				),
+				$course_id,
+				$quiz_statuses
 			);
 
 			// Group lessons by their parent section in PHP (no extra queries).
@@ -299,7 +303,7 @@ trait Course_Content {
 				$counts_by_section[ $section_id ] = count( $ids );
 			}
 
-			$quiz_counts_by_section = $this->get_quiz_counts_by_section( $course_id, $lesson_ids_by_section, $quiz_statuses );
+			$quiz_counts_by_section = $this->get_quiz_counts_by_section( $course_id, $lesson_ids_by_section, $quiz_statuses, (int) end( $all_section_ids ) );
 
 			/**
 			 * Extra child totals an add-on wants shown under a section title.
@@ -320,8 +324,8 @@ trait Course_Content {
 			);
 		}
 
-		// Quizzes placed after a section (trigger_type = after_section), grouped by section.
-		$quizzes_by_section = $this->get_placed_quizzes_map( $course_id, 'after_section', 'compro_quiz_trigger_sections', $quiz_statuses );
+		// Quizzes placed after a section, grouped by section; course quizzes close the last one.
+		$quizzes_by_section = $this->get_section_quizzes_map( $course_id, (int) end( $all_section_ids ), $quiz_statuses );
 
 		// Locking is a property of the whole ordered course, so the rows carry
 		// the server's answer rather than the client recomputing it from the
@@ -478,11 +482,15 @@ trait Course_Content {
 		);
 
 		/** This filter is documented in inc/classes/courses/class-course-content.php */
-		$steps_by_lesson = (array) apply_filters(
-			'compro_lesson_child_steps',
-			array(),
-			array_map( 'intval', wp_list_pluck( $lesson_posts, 'ID' ) ),
-			$course_id
+		$steps_by_lesson = $this->attach_topic_quizzes(
+			(array) apply_filters(
+				'compro_lesson_child_steps',
+				array(),
+				array_map( 'intval', wp_list_pluck( $lesson_posts, 'ID' ) ),
+				$course_id
+			),
+			$course_id,
+			$quiz_statuses
 		);
 
 		$context = array(
@@ -719,9 +727,10 @@ trait Course_Content {
 	 * @param int   $course_id             Course post ID.
 	 * @param array $lesson_ids_by_section Section id => lesson IDs.
 	 * @param array $statuses              Quiz post statuses to include.
+	 * @param int   $last_section_id       Last section in outline order; holds the course quizzes.
 	 * @return array Section id => quiz count.
 	 */
-	private function get_quiz_counts_by_section( int $course_id, array $lesson_ids_by_section, array $statuses ): array {
+	private function get_quiz_counts_by_section( int $course_id, array $lesson_ids_by_section, array $statuses, int $last_section_id = 0 ): array {
 		$quiz_posts = get_posts( array(
 			'post_type'              => 'compro-quiz',
 			'post_parent'            => $course_id,
@@ -749,6 +758,13 @@ trait Course_Content {
 		foreach ( $quiz_posts as $quiz_id ) {
 			$trigger = get_post_meta( $quiz_id, 'compro_quiz_trigger_type', true );
 
+			if ( 'after_course' === $trigger ) {
+				if ( $last_section_id ) {
+					$counts[ $last_section_id ] = ( $counts[ $last_section_id ] ?? 0 ) + 1;
+				}
+				continue;
+			}
+
 			if ( 'after_section' === $trigger ) {
 				foreach ( (array) get_post_meta( $quiz_id, 'compro_quiz_trigger_sections', true ) as $section_id ) {
 					$counts[ (int) $section_id ] = ( $counts[ (int) $section_id ] ?? 0 ) + 1;
@@ -764,6 +780,22 @@ trait Course_Content {
 					$section_id            = $section_of_lesson[ (int) $lesson_id ];
 					$counts[ $section_id ] = ( $counts[ $section_id ] ?? 0 ) + 1;
 				}
+				continue;
+			}
+
+			// A topic quiz counts for the section of the topic's lesson.
+			if ( 'after_topic' === $trigger ) {
+				foreach ( array_map( 'absint', (array) get_post_meta( $quiz_id, 'compro_quiz_trigger_topics', true ) ) as $topic_id ) {
+					if ( ! $this->is_published_course_step( $topic_id ) ) {
+						continue;
+					}
+					$lesson_id = (int) get_post_field( 'post_parent', $topic_id );
+					if ( ! isset( $section_of_lesson[ $lesson_id ] ) ) {
+						continue;
+					}
+					$section_id            = $section_of_lesson[ $lesson_id ];
+					$counts[ $section_id ] = ( $counts[ $section_id ] ?? 0 ) + 1;
+				}
 			}
 		}
 
@@ -774,8 +806,8 @@ trait Course_Content {
 	 * Map a course's placed quizzes to their target sections or lessons.
 	 *
 	 * @param int    $course_id     Course post ID.
-	 * @param string $trigger_type  Placement to match (after_section|after_lesson).
-	 * @param string $target_meta   Meta key holding the target id list.
+	 * @param string $trigger_type  Placement to match (after_section|after_lesson|after_topic|after_course).
+	 * @param string $target_meta   Meta key holding the target id list; '' for after_course.
 	 * @param array  $statuses      Quiz post statuses to include.
 	 * @return array Target id => list of { id, title, submission_count, completed }.
 	 */
@@ -804,7 +836,14 @@ trait Course_Content {
 				) );
 				wp_cache_set( $cache_key, $cached, COMPRO_CACHE_GROUP );
 			}
-			$completed_quiz_ids = array_map( 'intval', (array) $cached );
+			/**
+			 * Filters the quiz IDs a user has completed in a course.
+			 *
+			 * @param int[] $quiz_ids  Quizzes with a passed submission.
+			 * @param int   $course_id Course post ID.
+			 * @param int   $user_id   User ID.
+			 */
+			$completed_quiz_ids = array_map( 'intval', (array) apply_filters( 'compro_completed_quiz_ids', array_map( 'intval', (array) $cached ), $course_id, $user_id ) );
 		}
 
 		$quiz_posts = get_posts( array(
@@ -823,7 +862,8 @@ trait Course_Content {
 			if ( $trigger_type !== get_post_meta( $quiz->ID, 'compro_quiz_trigger_type', true ) ) {
 				continue;
 			}
-			$targets = (array) get_post_meta( $quiz->ID, $target_meta, true );
+			// A course-wide placement has no target list; key it under 0.
+			$targets = '' === $target_meta ? array( 0 ) : (array) get_post_meta( $quiz->ID, $target_meta, true );
 			if ( empty( $targets ) ) {
 				continue;
 			}
@@ -933,7 +973,7 @@ trait Course_Content {
 		return rest_ensure_response( array(
 			'item' => array(
 				'id'           => (int) $section->ID,
-				'title'        => get_the_title( $section->ID ),
+				'title'        => compro_plain_title( $section->ID ),
 				'course_id'    => $course_id,
 				'status'       => $section->post_status,
 				'date'         => $section->post_date,
@@ -1027,7 +1067,7 @@ trait Course_Content {
 
 		return rest_ensure_response( array(
 			'id'        => $section->ID,
-			'title'     => get_the_title( $section->ID ),
+			'title'     => compro_plain_title( $section->ID ),
 			'course_id' => (int) $section->post_parent,
 			'status'    => $section->post_status,
 		) );
@@ -1164,7 +1204,7 @@ trait Course_Content {
 
 		return rest_ensure_response( array(
 			'id'         => $lesson->ID,
-			'title'      => get_the_title( $lesson->ID ),
+			'title'      => compro_plain_title( $lesson->ID ),
 			'section_id' => (int) $lesson->post_parent,
 			'status'     => $lesson->post_status,
 		) );
@@ -1242,8 +1282,8 @@ trait Course_Content {
 	 * "none" once the quiz has no targets left.
 	 *
 	 * @param int    $course_id    Course post ID.
-	 * @param int    $target_id    Lesson or section post ID being deleted.
-	 * @param string $trigger_type Placement to match (after_lesson|after_section).
+	 * @param int    $target_id    Lesson, section or topic post ID being deleted.
+	 * @param string $trigger_type Placement to match (after_lesson|after_section|after_topic).
 	 * @param string $target_meta  Meta key holding the target id list.
 	 * @return void
 	 */
@@ -1352,7 +1392,7 @@ trait Course_Content {
 
 		$section       = get_post( (int) $lesson->post_parent );
 		$course_id     = ( $section && 'compro-section' === $section->post_type ) ? (int) $section->post_parent : 0;
-		$section_title = ( $section && 'compro-section' === $section->post_type ) ? get_the_title( $section->ID ) : '';
+		$section_title = ( $section && 'compro-section' === $section->post_type ) ? compro_plain_title( $section->ID ) : '';
 
 		$can_complete = $course_id && $this->user_can_record_progress( $course_id, get_current_user_id() );
 
@@ -1368,7 +1408,7 @@ trait Course_Content {
 
 		$data = array(
 			'id'             => $lesson->ID,
-			'title'          => get_the_title( $lesson->ID ),
+			'title'          => compro_plain_title( $lesson->ID ),
 			'content'        => apply_filters( 'the_content', $lesson->post_content ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook.
 			'section_id'     => (int) $lesson->post_parent,
 			'section_title'  => $section_title,
@@ -1390,7 +1430,11 @@ trait Course_Content {
 			$quizzes_by_lesson = $this->get_placed_quizzes_map( $course_id, 'after_lesson', 'compro_quiz_trigger_lessons', $quiz_statuses );
 
 			/** This filter is documented in inc/classes/courses/class-course-content.php */
-			$steps_by_lesson = (array) apply_filters( 'compro_lesson_child_steps', array(), array( (int) $lesson->ID ), $course_id );
+			$steps_by_lesson = $this->attach_topic_quizzes(
+				(array) apply_filters( 'compro_lesson_child_steps', array(), array( (int) $lesson->ID ), $course_id ),
+				$course_id,
+				$quiz_statuses
+			);
 
 			$sequence  = $this->get_progression_sequence( $course_id );
 			$adjacent  = $this->get_adjacent_steps( $course_id, 'lesson:' . (int) $lesson->ID );
@@ -1416,11 +1460,17 @@ trait Course_Content {
 			$data['total_lessons']   = $position['total'];
 			$data['course_progress'] = $sequence['totals'];
 
-			// Blocked by an earlier step (not just its own topics), as the sidebar reads it: learners get no body yet.
-			$topics_all_locked = ! array_filter( $data['topics'], static function ( $topic ) {
-				return empty( $topic['locked'] );
+			// Quizzes placed after this lesson's topics.
+			$topic_quizzes = array();
+			foreach ( $data['topics'] as $topic ) {
+				$topic_quizzes = array_merge( $topic_quizzes, (array) ( $topic['quizzes'] ?? array() ) );
+			}
+
+			// Blocked by an earlier step (not just its own topics / quizzes), as the sidebar reads it: learners get no body yet.
+			$own_steps_all_locked = ! array_filter( array_merge( $data['topics'], $topic_quizzes, $data['quizzes'] ), static function ( $step ) {
+				return empty( $step['locked'] );
 			} );
-			if ( $data['locked'] && $topics_all_locked && $can_complete
+			if ( $data['locked'] && $own_steps_all_locked && $can_complete
 				&& ! $this->current_user_can_manage_lessons( $course_id ) && ! current_user_can( 'manage_options' ) ) {
 				$data['content'] = '';
 			}
@@ -1432,7 +1482,7 @@ trait Course_Content {
 			$own_quiz_ids     = array_map( 'intval', wp_list_pluck( $data['quizzes'], 'id' ) );
 			$section_quizzes  = array();
 			foreach ( $sequence['nav'] as $step ) {
-				if ( 'quiz' !== $step['type'] || (int) $step['lesson_id'] !== (int) $lesson->ID ) {
+				if ( 'quiz' !== $step['type'] || (int) $step['lesson_id'] !== (int) $lesson->ID || ! empty( $step['topic_id'] ) ) {
 					continue;
 				}
 				if ( in_array( (int) $step['id'], $own_quiz_ids, true ) ) {
@@ -1440,7 +1490,7 @@ trait Course_Content {
 				}
 				$section_quizzes[] = array(
 					'id'        => (int) $step['id'],
-					'title'     => get_the_title( $step['id'] ),
+					'title'     => compro_plain_title( $step['id'] ),
 					'completed' => (bool) $step['completed'],
 					'locked'    => ! empty( $sequence['locked'][ $step['key'] ] ),
 				);
@@ -1453,7 +1503,7 @@ trait Course_Content {
 			foreach ( $data['topics'] as $topic ) {
 				$step_nav[ 'topic:' . (int) $topic['id'] ] = $this->get_adjacent_steps( $course_id, 'topic:' . (int) $topic['id'] );
 			}
-			foreach ( array_merge( $data['quizzes'], $section_quizzes ) as $quiz ) {
+			foreach ( array_merge( $topic_quizzes, $data['quizzes'], $section_quizzes ) as $quiz ) {
 				$step_nav[ 'quiz:' . (int) $quiz['id'] ] = $this->get_adjacent_steps( $course_id, 'quiz:' . (int) $quiz['id'] );
 			}
 			$data['step_nav'] = $step_nav;
@@ -1908,8 +1958,6 @@ trait Course_Content {
 
 		$user_id   = get_current_user_id();
 		$completed = (bool) $request['completed'];
-		$meta_key  = $this->get_lesson_completion_meta_key( $course_id );
-		$ids       = $this->get_completed_lesson_ids( $course_id, $user_id );
 
 		// Completion is one-way: once a lesson is done it cannot be un-completed.
 		if ( ! $completed ) {
@@ -1920,44 +1968,9 @@ trait Course_Content {
 			);
 		}
 
-		/**
-		 * Let add-ons veto marking a lesson complete (sequential drip, required
-		 * sub-items, etc.). Return a WP_Error to block; return null to allow.
-		 * Skipped for an already-completed lesson, which is a harmless no-op.
-		 *
-		 * @param null|\WP_Error $veto      Null to allow, WP_Error to block.
-		 * @param int            $lesson_id Lesson being completed.
-		 * @param int            $course_id Course the lesson belongs to.
-		 * @param int            $user_id   User marking it complete.
-		 */
-		// Sequential progression, enforced here and not only in the UI: the
-		// lesson unlocks once the earlier lessons, this lesson's topics and the
-		// earlier quizzes are done. Managers are gated too.
-		if ( ! in_array( $lesson_id, $ids, true )
-			&& $this->is_unit_locked( $course_id, 'lesson:' . $lesson_id )
-		) {
-			return new \WP_Error(
-				'lesson_locked',
-				__( 'Complete the previous lessons, topics and quizzes before finishing this one.', 'truecommunity' ),
-				array( 'status' => 403 )
-			);
-		}
-
-		if ( ! in_array( $lesson_id, $ids, true ) ) {
-			$veto = apply_filters( 'compro_pre_set_lesson_completion', null, $lesson_id, $course_id, $user_id );
-			if ( is_wp_error( $veto ) ) {
-				return $veto;
-			}
-		}
-
-		if ( ! in_array( $lesson_id, $ids, true ) ) {
-			$ids[] = $lesson_id;
-		}
-
-		if ( empty( $ids ) ) {
-			delete_user_meta( $user_id, $meta_key );
-		} else {
-			update_user_meta( $user_id, $meta_key, $ids );
+		$ids = $this->complete_lesson_for_user( $lesson_id, $course_id, $user_id );
+		if ( is_wp_error( $ids ) ) {
+			return $ids;
 		}
 
 		// Total published lessons for this course (via the meta saved at create time).
@@ -1974,15 +1987,6 @@ trait Course_Content {
 			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- Lookup by indexed meta key is required here.
 			'meta_value'             => $course_id,
 		) ) );
-
-		/**
-		 * Fires once a lesson is marked complete for a user.
-		 *
-		 * @param int $lesson_id Lesson that was completed.
-		 * @param int $course_id Course the lesson belongs to.
-		 * @param int $user_id   User who completed it.
-		 */
-		do_action( 'compro_lesson_completed', $lesson_id, $course_id, $user_id );
 
 		return rest_ensure_response( array(
 			'lesson_id'       => $lesson_id,
@@ -2207,10 +2211,12 @@ trait Course_Content {
 	 * a fixed handful of ID-level queries, whatever the course's size.
 	 *
 	 * Two orders come out of the same pass:
-	 * - `nav`  reading order: lesson, its topics, its quizzes, then section quizzes.
-	 * - `gate` unlock order: a lesson's topics come BEFORE the lesson itself,
-	 *   because finishing the lesson requires them; then the lesson, then its
-	 *   quizzes. A unit is unlocked once everything before it is complete.
+	 * - `nav`  reading order: lesson, its topics (each followed by its quizzes),
+	 *   its quizzes, then section quizzes.
+	 * - `gate` unlock order: a lesson's topics and then its quizzes come BEFORE
+	 *   the lesson itself, because finishing the lesson requires them (as in
+	 *   LearnDash); a topic's quizzes come before the topic the same way. A unit
+	 *   is unlocked once everything before it is complete.
 	 *
 	 * @param int $course_id Course post ID.
 	 * @return array {
@@ -2254,10 +2260,14 @@ trait Course_Content {
 		$completed_lessons = $this->get_completed_lesson_ids( $course_id, get_current_user_id() );
 		$quiz_statuses     = $this->current_user_can_manage_lessons( $course_id ) ? array( 'publish', 'draft' ) : array( 'publish' );
 		$quizzes_by_lesson = $this->get_placed_quizzes_map( $course_id, 'after_lesson', 'compro_quiz_trigger_lessons', $quiz_statuses );
-		$quizzes_by_section = $this->get_placed_quizzes_map( $course_id, 'after_section', 'compro_quiz_trigger_sections', $quiz_statuses );
+		$quizzes_by_section = $this->get_section_quizzes_map( $course_id, (int) end( $section_ids ), $quiz_statuses );
 
 		/** This filter is documented in inc/classes/courses/class-course-content.php */
-		$steps_by_lesson = (array) apply_filters( 'compro_lesson_child_steps', array(), $all_lesson_ids, $course_id );
+		$steps_by_lesson = $this->attach_topic_quizzes(
+			(array) apply_filters( 'compro_lesson_child_steps', array(), $all_lesson_ids, $course_id ),
+			$course_id,
+			$quiz_statuses
+		);
 
 		$nav        = array();
 		$gate       = array();
@@ -2304,7 +2314,7 @@ trait Course_Content {
 						$totals['topics']['completed']++;
 					}
 
-					$entry = array(
+					$topic_entry = array(
 						'key'        => 'topic:' . $topic_id,
 						'type'       => 'topic',
 						'id'         => $topic_id,
@@ -2312,19 +2322,33 @@ trait Course_Content {
 						'section_id' => $section_id,
 						'completed'  => $topic_done,
 					);
-					$nav[]  = $entry;
-					$gate[] = $entry;
-				}
+					$nav[] = $topic_entry;
 
-				// The lesson itself unlocks only after its topics.
-				$gate[] = array(
-					'key'        => 'lesson:' . $lesson_id,
-					'type'       => 'lesson',
-					'id'         => $lesson_id,
-					'lesson_id'  => $lesson_id,
-					'section_id' => $section_id,
-					'completed'  => $lesson_done,
-				);
+					// A topic's quizzes are read after it but gate it, as a lesson's do.
+					foreach ( (array) ( $topic['quizzes'] ?? array() ) as $quiz ) {
+						$entry = array(
+							'key'        => 'quiz:' . (int) $quiz['id'],
+							'type'       => 'quiz',
+							'id'         => (int) $quiz['id'],
+							'lesson_id'  => $lesson_id,
+							'topic_id'   => $topic_id,
+							'section_id' => $section_id,
+							'completed'  => ! empty( $quiz['completed'] ),
+						);
+						$nav[]  = $entry;
+						$gate[] = $entry;
+
+						if ( ! isset( $seen_quiz[ $entry['id'] ] ) ) {
+							$seen_quiz[ $entry['id'] ] = true;
+							$totals['quizzes']['total']++;
+							if ( $entry['completed'] ) {
+								$totals['quizzes']['completed']++;
+							}
+						}
+					}
+
+					$gate[] = $topic_entry;
+				}
 
 				foreach ( $quizzes as $quiz ) {
 					$entry = array(
@@ -2347,6 +2371,16 @@ trait Course_Content {
 						}
 					}
 				}
+
+				// The lesson itself unlocks only after its topics and quizzes (LearnDash order).
+				$gate[] = array(
+					'key'        => 'lesson:' . $lesson_id,
+					'type'       => 'lesson',
+					'id'         => $lesson_id,
+					'lesson_id'  => $lesson_id,
+					'section_id' => $section_id,
+					'completed'  => $lesson_done,
+				);
 			}
 
 			foreach ( array_values( (array) ( $quizzes_by_section[ $section_id ] ?? array() ) ) as $quiz ) {
@@ -2405,6 +2439,10 @@ trait Course_Content {
 
 		$totals['steps']   = array( 'total' => $total_steps, 'completed' => $completed_steps );
 		$totals['percent'] = $total_steps ? (int) round( ( $completed_steps / $total_steps ) * 100 ) : 0;
+		// Rounding must not show 100% while a step is still open.
+		if ( $completed_steps < $total_steps ) {
+			$totals['percent'] = min( 99, $totals['percent'] );
+		}
 
 		$sequence = array(
 			'nav'         => $nav,
@@ -2438,6 +2476,10 @@ trait Course_Content {
 		foreach ( $rows as $index => $row ) {
 			$key                     = $type . ':' . (int) $row['id'];
 			$rows[ $index ]['locked'] = ! empty( $locked[ $key ] );
+
+			if ( 'topic' === $type && ! empty( $row['quizzes'] ) ) {
+				$rows[ $index ]['quizzes'] = $this->apply_locked_flags( (array) $row['quizzes'], $sequence, 'quiz' );
+			}
 
 			if ( 'lesson' !== $type ) {
 				continue;
@@ -2491,7 +2533,7 @@ trait Course_Content {
 			return array(
 				'type'      => $step['type'],
 				'id'        => $step['id'],
-				'title'     => get_the_title( $step['id'] ),
+				'title'     => compro_plain_title( $step['id'] ),
 				'lesson_id' => $step['lesson_id'],
 				'completed' => (bool) $step['completed'],
 				'locked'    => ! empty( $sequence['locked'][ $step['key'] ] ),
@@ -2677,5 +2719,279 @@ trait Course_Content {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Mark a lesson complete for a user once its progression allows it.
+	 *
+	 * Shared by the Mark Complete endpoint and the quiz-pass auto-complete, so
+	 * both run the same lock check, add-on veto and completion hook.
+	 *
+	 * @param int $lesson_id Lesson post ID.
+	 * @param int $course_id Course the lesson belongs to.
+	 * @param int $user_id   User completing it (the current user).
+	 * @return int[]|\WP_Error The user's completed lesson IDs, or why it was blocked.
+	 */
+	private function complete_lesson_for_user( int $lesson_id, int $course_id, int $user_id ) {
+		$ids          = $this->get_completed_lesson_ids( $course_id, $user_id );
+		$already_done = in_array( $lesson_id, $ids, true );
+
+		// Sequential progression, enforced here and not only in the UI: the
+		// lesson unlocks once the earlier steps, this lesson's topics and its
+		// quizzes are done. Managers are gated too.
+		if ( ! $already_done && $this->is_unit_locked( $course_id, 'lesson:' . $lesson_id ) ) {
+			return new \WP_Error(
+				'lesson_locked',
+				__( 'Complete the previous lessons, topics and quizzes before finishing this one.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		// Free-form courses lock nothing, but a lesson still waits on its own
+		// quizzes, as its topics do (LearnDash child-step rule).
+		if ( ! $already_done ) {
+			$quiz_statuses = $this->current_user_can_manage_lessons( $course_id ) ? array( 'publish', 'draft' ) : array( 'publish' );
+			$own_quizzes   = $this->get_placed_quizzes_map( $course_id, 'after_lesson', 'compro_quiz_trigger_lessons', $quiz_statuses )[ $lesson_id ] ?? array();
+			foreach ( (array) $own_quizzes as $quiz ) {
+				if ( empty( $quiz['completed'] ) ) {
+					return new \WP_Error(
+						'quizzes_incomplete',
+						__( 'Pass the quiz in this lesson before marking it complete.', 'truecommunity' ),
+						array( 'status' => 400 )
+					);
+				}
+			}
+		}
+
+		if ( ! $already_done ) {
+			/**
+			 * Let add-ons veto marking a lesson complete (sequential drip, required
+			 * sub-items, etc.). Return a WP_Error to block; return null to allow.
+			 * Skipped for an already-completed lesson, which is a harmless no-op.
+			 *
+			 * @param null|\WP_Error $veto      Null to allow, WP_Error to block.
+			 * @param int            $lesson_id Lesson being completed.
+			 * @param int            $course_id Course the lesson belongs to.
+			 * @param int            $user_id   User marking it complete.
+			 */
+			$veto = apply_filters( 'compro_pre_set_lesson_completion', null, $lesson_id, $course_id, $user_id );
+			if ( is_wp_error( $veto ) ) {
+				return $veto;
+			}
+
+			$ids[] = $lesson_id;
+			update_user_meta( $user_id, $this->get_lesson_completion_meta_key( $course_id ), $ids );
+			unset( $this->progression_cache[ $course_id . ':' . $user_id ] );
+		}
+
+		/**
+		 * Fires once a lesson is marked complete for a user.
+		 *
+		 * @param int $lesson_id Lesson that was completed.
+		 * @param int $course_id Course the lesson belongs to.
+		 * @param int $user_id   User who completed it.
+		 */
+		do_action( 'compro_lesson_completed', $lesson_id, $course_id, $user_id );
+
+		return $ids;
+	}
+
+	/**
+	 * Complete the lessons a passed quiz is placed after, as LearnDash does.
+	 *
+	 * A lesson waits on its topics and quizzes, so passing its last quiz is
+	 * what finishes it. Lessons still blocked (an earlier step, or an add-on
+	 * veto such as an unwatched video) are left for Mark Complete.
+	 *
+	 * @param int   $quiz_id Quiz that was submitted.
+	 * @param int   $user_id User who submitted it.
+	 * @param array $result  Score, pass state and attempt.
+	 * @return void
+	 */
+	public function complete_lessons_after_quiz( $quiz_id, $user_id, $result ): void {
+		$quiz_id = (int) $quiz_id;
+		$user_id = (int) $user_id;
+
+		if ( empty( $result['passed'] ) || ! $user_id ) {
+			return;
+		}
+
+		if ( 'after_lesson' !== get_post_meta( $quiz_id, 'compro_quiz_trigger_type', true ) ) {
+			return;
+		}
+
+		// A manager grading an essay completes the student's lessons too (LearnDash
+		// parity); the sequence is built for the current user, so run as the student.
+		$acting_user_id = get_current_user_id();
+		if ( $acting_user_id === $user_id ) {
+			$this->complete_quiz_lessons_for_user( $quiz_id, $user_id );
+			return;
+		}
+
+		wp_set_current_user( $user_id );
+		try {
+			$this->complete_quiz_lessons_for_user( $quiz_id, $user_id );
+		} finally {
+			wp_set_current_user( $acting_user_id );
+		}
+	}
+
+	/**
+	 * Complete the unblocked lessons a passed quiz is placed after.
+	 *
+	 * @param int $quiz_id Passed quiz.
+	 * @param int $user_id User who passed it (the current user).
+	 * @return void
+	 */
+	private function complete_quiz_lessons_for_user( int $quiz_id, int $user_id ): void {
+		$course_id = (int) get_post_field( 'post_parent', $quiz_id );
+		if ( ! $course_id || ! compro_user_can_record_course_progress( $course_id, $user_id ) ) {
+			return;
+		}
+
+		// The pass was just stored, so the cached sequence predates it.
+		unset( $this->progression_cache[ $course_id . ':' . $user_id ] );
+
+		foreach ( array_map( 'absint', (array) get_post_meta( $quiz_id, 'compro_quiz_trigger_lessons', true ) ) as $lesson_id ) {
+			$lesson  = $lesson_id ? get_post( $lesson_id ) : null;
+			$section = $lesson ? get_post( (int) $lesson->post_parent ) : null;
+			if ( ! $lesson || 'compro-lesson' !== $lesson->post_type || ! $section || (int) $section->post_parent !== $course_id ) {
+				continue;
+			}
+
+			if ( $this->is_lesson_completed( $lesson_id, $course_id, $user_id ) ) {
+				continue;
+			}
+
+			$this->complete_lesson_for_user( $lesson_id, $course_id, $user_id );
+		}
+	}
+
+	/**
+	 * Nest each topic's placed quizzes under its child-step row.
+	 *
+	 * @param array $steps_by_lesson Lesson id => child step rows.
+	 * @param int   $course_id       Course post ID.
+	 * @param array $statuses        Quiz post statuses to include.
+	 * @return array
+	 */
+	private function attach_topic_quizzes( array $steps_by_lesson, int $course_id, array $statuses ): array {
+		if ( empty( $steps_by_lesson ) ) {
+			return $steps_by_lesson;
+		}
+
+		$quizzes_by_topic = $this->get_placed_quizzes_map( $course_id, 'after_topic', 'compro_quiz_trigger_topics', $statuses );
+
+		foreach ( $steps_by_lesson as $lesson_id => $steps ) {
+			foreach ( (array) $steps as $index => $step ) {
+				if ( 'topic' !== ( $step['type'] ?? 'topic' ) ) {
+					continue;
+				}
+				$steps_by_lesson[ $lesson_id ][ $index ]['quizzes'] = $quizzes_by_topic[ (int) $step['id'] ] ?? array();
+			}
+		}
+
+		return $steps_by_lesson;
+	}
+
+	/**
+	 * Whether a post is a published course step of a type an active add-on provides.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return bool
+	 */
+	public function is_published_course_step( $post_id ): bool {
+		$post = $post_id ? get_post( (int) $post_id ) : null;
+
+		/** This filter is documented in inc/classes/class-post-access.php */
+		$step_post_types = (array) apply_filters( 'compro_course_step_post_types', array( 'compro-lesson' ) );
+
+		return $post && 'publish' === $post->post_status && in_array( $post->post_type, $step_post_types, true );
+	}
+
+	/**
+	 * Quizzes placed after a topic, with the current user's pass and lock state.
+	 *
+	 * @param int $course_id Course post ID.
+	 * @param int $topic_id  Topic post ID.
+	 * @return array List of { id, title, submission_count, completed, locked }.
+	 */
+	public function get_topic_quizzes( int $course_id, int $topic_id ): array {
+		$statuses = $this->current_user_can_manage_lessons( $course_id ) ? array( 'publish', 'draft' ) : array( 'publish' );
+		$quizzes  = $this->get_placed_quizzes_map( $course_id, 'after_topic', 'compro_quiz_trigger_topics', $statuses )[ $topic_id ] ?? array();
+
+		return $this->apply_locked_flags( (array) $quizzes, $this->get_progression_sequence( $course_id ), 'quiz' );
+	}
+
+	/**
+	 * Unplace every quiz that sits after a topic which is about to go. Called by
+	 * the add-on that owns topics.
+	 *
+	 * @param int $course_id Course post ID.
+	 * @param int $topic_id  Topic post ID being deleted.
+	 * @return void
+	 */
+	public function release_quizzes_from_topic( int $course_id, int $topic_id ): void {
+		$this->release_placed_quizzes( $course_id, $topic_id, 'after_topic', 'compro_quiz_trigger_topics' );
+	}
+
+	/**
+	 * Drop a user's cached progression sequence, e.g. after an add-on records
+	 * progress the sequence was built without.
+	 *
+	 * @param int $course_id Course post ID.
+	 * @param int $user_id   User ID.
+	 * @return void
+	 */
+	public function flush_progression_cache( int $course_id, int $user_id ): void {
+		unset( $this->progression_cache[ $course_id . ':' . $user_id ] );
+	}
+
+	/**
+	 * Complete a lesson once its last child step is done, as LearnDash does.
+	 *
+	 * Called by the add-on that owns topics. A lesson still waiting on its own
+	 * quiz, an earlier step or an add-on veto is left for Mark Complete.
+	 *
+	 * @param int $lesson_id Lesson post ID.
+	 * @param int $course_id Course the lesson belongs to.
+	 * @param int $user_id   User who finished the step (the current user).
+	 * @return bool Whether the lesson is complete now.
+	 */
+	public function maybe_complete_lesson( int $lesson_id, int $course_id, int $user_id ): bool {
+		if ( $this->is_lesson_completed( $lesson_id, $course_id, $user_id ) ) {
+			return true;
+		}
+
+		if ( ! compro_user_can_record_course_progress( $course_id, $user_id ) ) {
+			return false;
+		}
+
+		$this->flush_progression_cache( $course_id, $user_id );
+
+		return ! is_wp_error( $this->complete_lesson_for_user( $lesson_id, $course_id, $user_id ) );
+	}
+
+	/**
+	 * Section quizzes keyed by section, with "after the course" quizzes closing
+	 * the last section so they stay at the end however the outline grows.
+	 *
+	 * @param int   $course_id       Course post ID.
+	 * @param int   $last_section_id Last section in outline order (0 when none).
+	 * @param array $statuses        Quiz post statuses to include.
+	 * @return array Section id => list of quiz rows.
+	 */
+	private function get_section_quizzes_map( int $course_id, int $last_section_id, array $statuses ): array {
+		$map = $this->get_placed_quizzes_map( $course_id, 'after_section', 'compro_quiz_trigger_sections', $statuses );
+
+		$course_quizzes = $this->get_placed_quizzes_map( $course_id, 'after_course', '', $statuses )[0] ?? array();
+		if ( $last_section_id && $course_quizzes ) {
+			foreach ( $course_quizzes as $index => $quiz ) {
+				$course_quizzes[ $index ]['course_quiz'] = true;
+			}
+			$map[ $last_section_id ] = array_merge( $map[ $last_section_id ] ?? array(), $course_quizzes );
+		}
+
+		return $map;
 	}
 }

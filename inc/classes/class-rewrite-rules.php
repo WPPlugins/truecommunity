@@ -99,6 +99,15 @@ class Rewrite_Rules {
 				exit;
 			}
 
+			// Logged in on the network but not a user of this site.
+			if ( ! compro_is_site_member( get_current_user_id() ) ) {
+				wp_die(
+					esc_html__( 'You are not a member of this site.', 'truecommunity' ),
+					esc_html__( 'Access denied', 'truecommunity' ),
+					array( 'response' => 403 )
+				);
+			}
+
 			$this->render_community_template();
 		}
 	}

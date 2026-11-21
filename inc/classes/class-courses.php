@@ -18,6 +18,7 @@ use Compro\Classes\Courses\Course_Members;
 use Compro\Classes\Courses\Course_Content;
 use Compro\Classes\Courses\Course_Enrollment;
 use Compro\Classes\Courses\Course_Notifications;
+use Compro\Classes\Courses\Course_Activity;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -94,7 +95,14 @@ class Courses extends WP_REST_Controller {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 		// Auto-enroll a user into linked courses when they become an active group member.
 		add_action( 'compro_group_member_added', array( $this, 'auto_enroll_group_member_into_courses' ), 10, 3 );
+		// Leaving, removal or block from a linked group takes back the group-given seat (LearnDash parity).
+		add_action( 'compro_group_member_added', array( $this, 'revoke_group_course_access' ), 10, 3 );
+		add_action( 'compro_group_member_removed', array( $this, 'revoke_group_course_access' ), 10, 2 );
+		add_action( 'compro_user_unenrolled', array( $this, 'forget_group_course_source' ), 10, 2 );
 		add_action( 'delete_user', array( $this, 'delete_user_course_data' ), 10, 2 );
+		add_action( 'before_delete_post', array( $this, 'delete_course_data' ) );
+		// Passing a lesson's quiz finishes the lesson (LearnDash order).
+		add_action( 'compro_quiz_submitted', array( $this, 'complete_lessons_after_quiz' ), 10, 3 );
 	}
 
 	/**
@@ -787,6 +795,18 @@ class Courses extends WP_REST_Controller {
 					'callback'            => array( $this, 'update_item' ),
 					'permission_callback' => array( $this, 'update_item_permissions_check' ),
 					'args'                => $this->get_update_item_args(),
+				),
+				array(
+					'methods'             => WP_REST_Server::DELETABLE,
+					'callback'            => array( $this, 'delete_item' ),
+					'permission_callback' => array( $this, 'delete_item_permissions_check' ),
+					'args'                => array(
+						'course_id' => array(
+							'type'              => 'integer',
+							'required'          => true,
+							'sanitize_callback' => 'absint',
+						),
+					),
 				),
 			)
 		);
@@ -2013,15 +2033,9 @@ class Courses extends WP_REST_Controller {
 			return 0;
 		}
 
-		// Progress spans both lessons and quizzes: the course only reaches 100%
-		// once every published lesson AND every published quiz is completed.
-		$total     = $this->get_course_total_lessons( $course_id ) + $this->get_course_total_quizzes( $course_id );
-		$completed = $this->get_course_completed_lessons_count( $course_id ) + $this->get_course_completed_quizzes_count( $course_id );
-
-		$percent = 0;
-		if ( $total ) {
-			$percent = (int) round( ( min( $completed, $total ) / $total ) * 100 );
-		}
+		// Lessons, topics and quizzes all count, the same totals the lesson sidebar shows.
+		$sequence = $this->get_progression_sequence( $course_id );
+		$percent  = (int) ( $sequence['totals']['percent'] ?? 0 );
 
 		return (int) apply_filters( 'compro_course_progress_percent', $percent, $course_id, $user_id );
 	}
@@ -2078,9 +2092,8 @@ class Courses extends WP_REST_Controller {
 	 * reach can never be completed, so counting it would leave the course stuck
 	 * below 100% forever — it must not count toward progress.
 	 *
-	 * "After the course" is not included: nothing in the student UI lists those
-	 * quizzes, so they are unreachable in the same way an unplaced quiz is. Add
-	 * them here once the outline gives them an entry point.
+	 * "After the course" quizzes close the last section, so they count once the
+	 * course has a section.
 	 *
 	 * Public so add-ons answering the same question (e.g. whether a member has
 	 * finished a course) share this one rule instead of counting every quiz.
@@ -2111,16 +2124,41 @@ class Courses extends WP_REST_Controller {
 		$target_meta = array(
 			'after_lesson'  => 'compro_quiz_trigger_lessons',
 			'after_section' => 'compro_quiz_trigger_sections',
+			'after_topic'   => 'compro_quiz_trigger_topics',
 		);
+
+		$has_section = null;
 
 		$placed = array();
 		foreach ( array_map( 'absint', (array) $quiz_ids ) as $quiz_id ) {
 			$trigger = get_post_meta( $quiz_id, 'compro_quiz_trigger_type', true );
 
+			if ( 'after_course' === $trigger ) {
+				if ( null === $has_section ) {
+					$has_section = (bool) get_posts( array(
+						'post_type'      => 'compro-section',
+						'post_parent'    => $course_id,
+						'post_status'    => 'publish',
+						'posts_per_page' => 1,
+						'fields'         => 'ids',
+						'no_found_rows'  => true,
+					) );
+				}
+				if ( $has_section ) {
+					$placed[] = $quiz_id;
+				}
+				continue;
+			}
+
 			if ( ! isset( $target_meta[ $trigger ] ) ) {
 				continue;
 			}
-			if ( array_filter( array_map( 'absint', (array) get_post_meta( $quiz_id, $target_meta[ $trigger ], true ) ) ) ) {
+			$targets = array_filter( array_map( 'absint', (array) get_post_meta( $quiz_id, $target_meta[ $trigger ], true ) ) );
+			// A topic quiz is only reachable while the add-on providing topics is active.
+			if ( 'after_topic' === $trigger ) {
+				$targets = array_filter( $targets, array( $this, 'is_published_course_step' ) );
+			}
+			if ( $targets ) {
 				$placed[] = $quiz_id;
 			}
 		}
@@ -2156,13 +2194,13 @@ class Courses extends WP_REST_Controller {
 		}
 		global $wpdb;
 		$placed = array_map( 'absint', $placed );
-		$cache_key = compro_cache_key( 'Courses::get_course_completed_quizzes_count', array( $user_id, $placed ) );
+		$cache_key = compro_cache_key( 'Courses::get_course_completed_quiz_ids', array( $user_id, $placed ) );
 		$cached    = wp_cache_get( $cache_key, COMPRO_CACHE_GROUP, false, $found );
 		if ( ! $found ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
-			$cached = $wpdb->get_var(
+			$cached = $wpdb->get_col(
 				$wpdb->prepare(
-					"SELECT COUNT(DISTINCT s.quiz_id)
+					"SELECT DISTINCT s.quiz_id
 					FROM %i AS s
 					WHERE s.user_id = %d AND s.status = 'completed' AND s.passed = 1 AND s.quiz_id IN (" . implode( ',', array_fill( 0, count( $placed ), '%d' ) ) . ')',
 					array_merge( array( $wpdb->prefix . 'compro_quiz_submissions', $user_id ), $placed )
@@ -2170,7 +2208,11 @@ class Courses extends WP_REST_Controller {
 			);
 			wp_cache_set( $cache_key, $cached, COMPRO_CACHE_GROUP );
 		}
-		return (int) $cached;
+
+		/** This filter is documented in inc/classes/courses/class-course-content.php */
+		$completed = (array) apply_filters( 'compro_completed_quiz_ids', array_map( 'intval', (array) $cached ), $course_id, $user_id );
+
+		return count( array_intersect( $placed, array_map( 'intval', $completed ) ) );
 	}
 
 	/**
@@ -2232,9 +2274,10 @@ class Courses extends WP_REST_Controller {
 
 		$data = array(
 			'id'                           => $post->ID,
-			'title'                        => get_the_title( $post->ID ),
+			'title'                        => compro_plain_title( $post->ID ),
 			'slug'                         => $post->post_name,
 			'content'                      => $post->post_content,
+			'content_rendered'             => apply_filters( 'the_content', $post->post_content ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook.
 			'excerpt'                      => $post->post_excerpt,
 			'short_description'            => $post->post_excerpt,
 			'date'                         => $post->post_date,
@@ -2257,6 +2300,7 @@ class Courses extends WP_REST_Controller {
 			'enrollment_type'              => $enrollment_type,
 			'current_user_enrollment_status' => $is_blocked ? 'blocked' : $enrollment_status,
 			'current_user_is_blocked'      => $is_blocked,
+			'current_user_is_site_member'  => compro_is_site_member( get_current_user_id() ),
 			'current_user_is_course_admin' => $this->current_user_is_course_admin( $course_id ),
 			'current_user_is_instructor'   => $this->is_user_course_instructor( $course_id, get_current_user_id() ),
 			'current_user_can_update_cover' => $this->current_user_is_course_admin( $course_id ) || $this->is_user_course_instructor( $course_id, get_current_user_id() ),
@@ -2661,6 +2705,143 @@ class Courses extends WP_REST_Controller {
 
 		$response = $this->prepare_course_for_response( get_post( $course_id ) );
 		return rest_ensure_response( $response );
+	}
+
+	/**
+	 * Permission check for DELETE /courses/{course_id}. Site admins and course admins only.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return bool|\WP_Error
+	 */
+	public function delete_item_permissions_check( $request ) {
+		if ( ! is_user_logged_in() ) {
+			return new \WP_Error(
+				'rest_cannot_delete',
+				__( 'Sorry, you are not allowed to delete courses.', 'truecommunity' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		$course_id = absint( $request['course_id'] );
+		$post      = $course_id ? get_post( $course_id ) : null;
+		if ( ! $post || 'compro-courses' !== $post->post_type ) {
+			return new \WP_Error(
+				'rest_course_not_found',
+				__( 'Course not found.', 'truecommunity' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		if ( ! current_user_can( 'manage_options' ) && ! $this->is_user_course_admin( $course_id, get_current_user_id() ) ) {
+			return new \WP_Error(
+				'rest_cannot_delete',
+				__( 'Only course admins can delete this course.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Handle DELETE /courses/{course_id}. Course content and data are removed by delete_course_data().
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function delete_item( $request ) {
+		$course_id = absint( $request['course_id'] );
+		$post      = get_post( $course_id );
+		if ( ! $post || 'compro-courses' !== $post->post_type ) {
+			return new \WP_Error(
+				'rest_course_not_found',
+				__( 'Course not found.', 'truecommunity' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		$previous = $this->prepare_course_for_response( $post );
+
+		if ( ! wp_delete_post( $course_id, true ) ) {
+			return new \WP_Error(
+				'rest_cannot_delete',
+				__( 'The course cannot be deleted.', 'truecommunity' ),
+				array( 'status' => 500 )
+			);
+		}
+
+		$count_query = new \WP_Query(
+			array(
+				'post_type'      => 'compro-courses',
+				'post_status'    => 'publish',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+			)
+		);
+
+		return rest_ensure_response(
+			array(
+				'deleted'     => true,
+				'previous'    => $previous,
+				'message'     => __( 'Course deleted successfully.', 'truecommunity' ),
+				'post_id'     => $course_id,
+				'total_items' => (int) $count_query->found_posts,
+			)
+		);
+	}
+
+	/**
+	 * Delete a course's sections, lessons, quizzes and table rows when the course post is deleted.
+	 *
+	 * @param int $post_id Post ID being deleted.
+	 * @return void
+	 */
+	public function delete_course_data( int $post_id ): void {
+		$post = get_post( $post_id );
+		if ( ! $post || 'compro-courses' !== $post->post_type ) {
+			return;
+		}
+
+		$child_args = array(
+			'post_status'            => 'any',
+			'posts_per_page'         => -1,
+			'fields'                 => 'ids',
+			'no_found_rows'          => true,
+			'update_post_term_cache' => false,
+			'update_post_meta_cache' => false,
+		);
+
+		$section_ids = get_posts( array_merge( $child_args, array( 'post_type' => 'compro-section', 'post_parent' => $post_id ) ) );
+		foreach ( $section_ids as $section_id ) {
+			$lesson_ids = get_posts( array_merge( $child_args, array( 'post_type' => 'compro-lesson', 'post_parent' => $section_id ) ) );
+			foreach ( $lesson_ids as $lesson_id ) {
+				delete_metadata( 'user', 0, 'compro_lesson_note_' . $lesson_id, '', true );
+				wp_delete_post( $lesson_id, true );
+			}
+			wp_delete_post( $section_id, true );
+		}
+
+		// Quiz rows (questions, submissions, answers) are cleaned by the quiz delete hook.
+		$quiz_ids = get_posts( array_merge( $child_args, array( 'post_type' => 'compro-quiz', 'post_parent' => $post_id ) ) );
+		foreach ( $quiz_ids as $quiz_id ) {
+			wp_delete_post( $quiz_id, true );
+		}
+
+		delete_metadata( 'user', 0, 'compro_course_completed_lessons_' . $post_id, '', true );
+
+		global $wpdb;
+		$tables = array(
+			$wpdb->prefix . 'compro_course_members',
+			$wpdb->prefix . 'compro_course_enrollment',
+			$wpdb->prefix . 'compro_course_groups',
+			$wpdb->prefix . 'compro_course_enroll_groups',
+			Course_Activity::table(),
+		);
+		foreach ( $tables as $table ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+			$wpdb->delete( $table, array( 'course_id' => $post_id ), array( '%d' ) );
+		}
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
 	}
 
 }

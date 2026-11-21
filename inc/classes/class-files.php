@@ -256,6 +256,17 @@ class Files {
 			return $result;
 		}
 
+		// Files sent in messages go to private storage; only the access-checked address leaves the server.
+		if ( 'message' === $request->get_param( 'usage' ) ) {
+			$files = Message_Files::get_instance();
+			if ( ! $files->protect( (int) $result['id'] ) ) {
+				wp_delete_attachment( (int) $result['id'], true );
+				return new \WP_Error( 'upload_failed', __( 'Upload failed: the file could not be stored privately.', 'truecommunity' ), array( 'status' => 500 ) );
+			}
+			$result['url']   = $files->file_url( (int) $result['id'] );
+			$result['sizes'] = array();
+		}
+
 		return new WP_REST_Response( $result, 200 );
 	}
 

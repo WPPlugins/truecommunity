@@ -133,7 +133,7 @@ class Post_Access {
 
 		$parents = get_posts(
 			array(
-				'post_type'        => array_values( get_post_types() ),
+				'post_type'        => $this->owner_post_types(),
 				'post_status'      => 'any',
 				'posts_per_page'   => 20,
 				'fields'           => 'ids',
@@ -210,7 +210,7 @@ class Post_Access {
 		// Group, course and lesson files: the post the file is attached to, or uses it as featured image.
 		$owner_ids = get_posts(
 			array(
-				'post_type'        => array_values( get_post_types() ),
+				'post_type'        => $this->owner_post_types(),
 				'post_status'      => 'any',
 				'posts_per_page'   => 20,
 				'fields'           => 'ids',
@@ -263,5 +263,15 @@ class Post_Access {
 			__( 'Sorry, you are not allowed to view this post.', 'truecommunity' ),
 			array( 'status' => 403 )
 		);
+	}
+
+	/**
+	 * Post types that can own media: every registered type plus the unregistered
+	 * 'compro-stories-group' slug group posts are saved under.
+	 *
+	 * @return string[]
+	 */
+	private function owner_post_types(): array {
+		return array_values( array_unique( array_merge( array_values( get_post_types() ), array( 'compro-stories-group' ) ) ) );
 	}
 }

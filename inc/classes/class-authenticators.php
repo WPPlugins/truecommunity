@@ -74,6 +74,7 @@ class Authenticators extends WP_REST_Controller {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 		add_filter( 'determine_current_user', array( $this, 'authenticate_jwt_token' ) );
 		add_filter( 'rest_pre_dispatch', array( $this, 'require_login_for_community_routes' ), 10, 3 );
+		add_filter( 'rest_pre_dispatch', array( $this, 'require_site_member_for_community_routes' ), 11, 3 );
 	}
 
 	/**
@@ -209,6 +210,15 @@ class Authenticators extends WP_REST_Controller {
 		}
 
 		delete_transient( $attempts_key );
+
+		// A network user from another site has no place in this community.
+		if ( ! compro_is_site_member( (int) $user->ID ) ) {
+			return new WP_Error(
+				'rest_not_site_member',
+				__( 'You are not a member of this site.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
 
 		$token = $this->generate_token( $user );
 
@@ -463,5 +473,57 @@ class Authenticators extends WP_REST_Controller {
 		$attempts = (int) get_transient( $attempts_key );
 
 		set_transient( $attempts_key, $attempts + 1, self::LOGIN_LOCKOUT_WINDOW );
+	}
+
+	/**
+	 * Community routes are for this site's own users: a logged-in network user
+	 * from another site is refused everywhere a guest would be.
+	 *
+	 * @param mixed           $result  Response to replace the requested version with.
+	 * @param WP_REST_Server  $server  Server instance.
+	 * @param WP_REST_Request $request Request used to generate the response.
+	 * @return mixed
+	 */
+	public function require_site_member_for_community_routes( $result, $server, $request ) {
+		if ( null !== $result || ! is_user_logged_in() || compro_is_site_member( get_current_user_id() ) ) {
+			return $result;
+		}
+
+		$route = strtolower( untrailingslashit( $request->get_route() ) );
+
+		/**
+		 * REST namespaces closed to users who are not members of the site.
+		 *
+		 * @param string[] $namespaces Namespaces such as "compro/v1".
+		 */
+		$namespaces = (array) apply_filters( 'compro_site_member_rest_namespaces', array( $this->namespace ) );
+
+		foreach ( $namespaces as $namespace ) {
+			$prefix = strtolower( '/' . $namespace );
+
+			if ( $prefix !== $route && 0 !== strpos( $route, $prefix . '/' ) ) {
+				continue;
+			}
+
+			// Same public routes as for guests, so the app can still load and sign out.
+			$public_routes = array(
+				strtolower( '/' . $this->namespace ),
+				strtolower( '/' . $this->namespace ) . '/app-config',
+				strtolower( '/' . $this->namespace ) . '/app-init',
+				strtolower( '/' . $this->namespace . '/' . $this->rest_base ) . '/logout',
+			);
+
+			if ( in_array( $route, $public_routes, true ) ) {
+				return $result;
+			}
+
+			return new WP_Error(
+				'rest_not_site_member',
+				__( 'You are not a member of this site.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		return $result;
 	}
 }

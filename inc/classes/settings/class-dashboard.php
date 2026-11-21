@@ -450,7 +450,7 @@ class Dashboard {
 		foreach ( (array) $rows as $row ) {
 			$out[] = array(
 				'id'    => (int) $row->id,
-				'title' => get_the_title( (int) $row->id ),
+				'title' => compro_plain_title( (int) $row->id ),
 				'count' => (int) $row->c,
 				'url'   => self::community_link( 'groups/' . get_post_field( 'post_name', (int) $row->id ) ),
 			);
@@ -536,7 +536,7 @@ class Dashboard {
 		foreach ( (array) $rows as $row ) {
 			$out[] = array(
 				'id'    => (int) $row->id,
-				'title' => get_the_title( (int) $row->id ),
+				'title' => compro_plain_title( (int) $row->id ),
 				'count' => (int) $row->c,
 				'url'   => self::community_link( 'courses/' . get_post_field( 'post_name', (int) $row->id ) ),
 			);
@@ -1395,7 +1395,7 @@ class Dashboard {
 			$out[] = array_merge(
 				$counts[ $id ],
 				array(
-					'title' => get_the_title( $id ),
+					'title' => compro_plain_title( $id ),
 					'url'   => self::community_link( 'courses/' . get_post_field( 'post_name', $id ) ),
 					'total' => array_sum( $counts[ $id ] ),
 				)
@@ -1454,7 +1454,7 @@ class Dashboard {
 		foreach ( (array) $rows as $row ) {
 			$out[] = array(
 				'id'    => (int) $row->id,
-				'title' => get_the_title( (int) $row->id ),
+				'title' => compro_plain_title( (int) $row->id ),
 				'count' => (int) $row->c,
 				'url'   => self::community_link( 'groups/' . get_post_field( 'post_name', (int) $row->id ) ),
 			);

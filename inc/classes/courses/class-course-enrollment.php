@@ -37,6 +37,14 @@ trait Course_Enrollment {
 			return new \WP_Error( 'rest_course_not_found', __( 'Course not found.', 'truecommunity' ), array( 'status' => 404 ) );
 		}
 
+		if ( ! compro_is_site_member( get_current_user_id() ) ) {
+			return new \WP_Error(
+				'rest_not_site_member',
+				__( 'You are not a member of this site.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
 		$row = $this->get_course_member_row( $course_id, get_current_user_id() );
 
 		// A blocked member cannot join again by themselves.
@@ -314,7 +322,7 @@ trait Course_Enrollment {
 				$items[] = array(
 					'id'    => (int) $group_post->ID,
 					'value' => (int) $group_post->ID,
-					'label' => get_the_title( $group_post ) ?: sprintf(
+					'label' => compro_plain_title( $group_post ) ?: sprintf(
 						/* translators: %d: group ID */
 						__( 'Group #%d', 'truecommunity' ),
 						$group_post->ID
@@ -481,7 +489,7 @@ trait Course_Enrollment {
 	 * @return bool True if a new enrollment was created.
 	 */
 	private function enroll_member_if_absent( int $course_id, int $member_id, string $role ): bool {
-		if ( $member_id <= 0 ) {
+		if ( $member_id <= 0 || ! compro_is_site_member( $member_id ) ) {
 			return false;
 		}
 
@@ -513,7 +521,13 @@ trait Course_Enrollment {
 			return false;
 		}
 
-		return $this->upsert_course_member( $course_id, $member_id, $role, 'active' );
+		$added = $this->upsert_course_member( $course_id, $member_id, $role, 'active' );
+		if ( $added ) {
+			// Remember the seat came from a group, so leaving the group can take it back (LearnDash parity).
+			update_user_meta( $member_id, 'compro_course_via_group_' . $course_id, 1 );
+		}
+
+		return $added;
 	}
 
 	/**
@@ -595,5 +609,83 @@ trait Course_Enrollment {
 		}
 		$ids = $cached;
 		return array_map( 'absint', (array) $ids );
+	}
+
+	/**
+	 * Take back group-given course seats when a user stops being an active group member.
+	 *
+	 * Hooked to compro_group_member_removed and to compro_group_member_added with a
+	 * non-active status (blocked). Like LearnDash, only access that came from a group
+	 * goes, and only when no other linked group still covers the course; direct
+	 * enrolment, purchases (Pro filter) and progress are kept.
+	 *
+	 * @param int    $group_id Group (post) ID.
+	 * @param int    $user_id  User ID.
+	 * @param string $status   New group status ('' when removed).
+	 * @return void
+	 */
+	public function revoke_group_course_access( int $group_id, int $user_id, string $status = '' ): void {
+		if ( 'active' === $status || $group_id <= 0 || $user_id <= 0 ) {
+			return;
+		}
+
+		global $wpdb;
+		$links = $wpdb->prefix . 'compro_course_enroll_groups';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin custom table; must read fresh state.
+		$course_ids = $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT course_id FROM %i WHERE group_id = %d', $links, $group_id ) );
+
+		foreach ( array_map( 'absint', (array) $course_ids ) as $course_id ) {
+			if ( ! get_user_meta( $user_id, 'compro_course_via_group_' . $course_id, true ) ) {
+				continue;
+			}
+
+			// Still an active member of another group linked to this course.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin custom tables; must read fresh state.
+			$other = $wpdb->get_var( $wpdb->prepare(
+				'SELECT COUNT(*) FROM %i l JOIN %i m ON m.group_id = l.group_id WHERE l.course_id = %d AND l.group_id <> %d AND m.member_id = %d AND m.status = %s',
+				$links,
+				$wpdb->prefix . 'compro_group_members',
+				$course_id,
+				$group_id,
+				$user_id,
+				'active'
+			) );
+			if ( (int) $other > 0 ) {
+				continue;
+			}
+
+			/**
+			 * Filters whether a group-enrolled member keeps the course after leaving the group
+			 * (e.g. they also bought it).
+			 *
+			 * @param bool $keep      Default false.
+			 * @param int  $course_id Course ID.
+			 * @param int  $user_id   User ID.
+			 */
+			if ( apply_filters( 'compro_keep_group_course_member', false, $course_id, $user_id ) ) {
+				continue;
+			}
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+			$deleted = $wpdb->delete( $wpdb->prefix . 'compro_course_members', array( 'course_id' => $course_id, 'member_id' => $user_id ), array( '%d', '%d' ) );
+			wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+			delete_user_meta( $user_id, 'compro_course_via_group_' . $course_id );
+
+			if ( $deleted ) {
+				/** This action is documented in inc/classes/courses/class-course-members.php */
+				do_action( 'compro_user_unenrolled', $course_id, $user_id );
+			}
+		}
+	}
+
+	/**
+	 * Forget the group source once a member leaves a course by any other way.
+	 *
+	 * @param int $course_id Course ID.
+	 * @param int $user_id   User ID.
+	 * @return void
+	 */
+	public function forget_group_course_source( $course_id, $user_id ): void {
+		delete_user_meta( absint( $user_id ), 'compro_course_via_group_' . absint( $course_id ) );
 	}
 }

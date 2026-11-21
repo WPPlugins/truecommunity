@@ -89,6 +89,7 @@ class Main {
 		Courses\Course_Activity::get_instance(); // Dated lesson / topic completions for admin reports
 		Notifications::get_instance(); // Notifications CRUD + REST API endpoints
 		Messages::get_instance(); // Messages: 1-on-1 + group chat, Heartbeat realtime
+		Message_Files::get_instance(); // Private storage + access-checked delivery of message files
 		Activity_Logs::get_instance(); // Activity logs (insert + read only) + REST API endpoints
 		Authenticators::get_instance(); // JWT authentication: login endpoint + token generation
 		Block_Editor::get_instance(); // Clean Gutenberg editor page for lesson editing

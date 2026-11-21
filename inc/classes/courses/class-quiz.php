@@ -52,6 +52,20 @@ class Quiz extends \Compro\Classes\Courses {
 	private static $question_types = array( 'single', 'multiple', 'truefalse', 'short', 'fillblank', 'sorting', 'matching' );
 
 	/**
+	 * Option holding the questions table schema version for this site.
+	 *
+	 * @var string
+	 */
+	const QUESTIONS_DB_OPTION = 'compro_quiz_questions_db';
+
+	/**
+	 * Current questions table schema version.
+	 *
+	 * @var string
+	 */
+	const QUESTIONS_DB_VERSION = '2';
+
+	/**
 	 * Initialize class and setup hooks.
 	 *
 	 * @return void
@@ -67,6 +81,8 @@ class Quiz extends \Compro\Classes\Courses {
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+		add_action( 'admin_init', array( $this, 'maybe_upgrade_questions_table' ) );
+		add_action( 'before_delete_post', array( $this, 'delete_quiz_data' ) );
 	}
 
 	/**
@@ -273,7 +289,7 @@ class Quiz extends \Compro\Classes\Courses {
 			),
 			'trigger_type'     => array(
 				'type'              => 'string',
-				'enum'              => array( 'none', 'after_lesson', 'after_section', 'after_course' ),
+				'enum'              => array( 'none', 'after_lesson', 'after_section', 'after_course', 'after_topic' ),
 				'validate_callback' => 'rest_validate_request_arg',
 				'sanitize_callback' => 'sanitize_text_field',
 			),
@@ -282,6 +298,10 @@ class Quiz extends \Compro\Classes\Courses {
 				'items' => array( 'type' => 'integer' ),
 			),
 			'trigger_sections' => array(
+				'type'  => 'array',
+				'items' => array( 'type' => 'integer' ),
+			),
+			'trigger_topics'   => array(
 				'type'  => 'array',
 				'items' => array( 'type' => 'integer' ),
 			),
@@ -310,6 +330,11 @@ class Quiz extends \Compro\Classes\Courses {
 				'sanitize_callback' => 'wp_kses_post',
 			),
 			'explanation'   => array(
+				'type'              => 'string',
+				'validate_callback' => 'rest_validate_request_arg',
+				'sanitize_callback' => 'wp_kses_post',
+			),
+			'incorrect_explanation' => array(
 				'type'              => 'string',
 				'validate_callback' => 'rest_validate_request_arg',
 				'sanitize_callback' => 'wp_kses_post',
@@ -476,7 +501,7 @@ class Quiz extends \Compro\Classes\Courses {
 		if ( $this->is_unit_locked( (int) get_post_field( 'post_parent', $quiz_id ), 'quiz:' . $quiz_id ) ) {
 			return new \WP_Error(
 				'quiz_locked',
-				__( 'Complete the previous lessons and quizzes before taking this quiz.', 'truecommunity' ),
+				__( 'Complete the previous lessons, topics and quizzes before taking this quiz.', 'truecommunity' ),
 				array( 'status' => 403 )
 			);
 		}
@@ -655,46 +680,9 @@ class Quiz extends \Compro\Classes\Courses {
 		if ( is_wp_error( $quiz ) ) {
 			return $quiz;
 		}
-		global $wpdb;
 		$quiz_id = (int) $quiz->ID;
 
-		// Collect question ids to clean up options.
-		$cache_key = compro_cache_key( 'Quiz::delete_quiz', array( $quiz_id ) );
-		$cached    = wp_cache_get( $cache_key, COMPRO_CACHE_GROUP, false, $found );
-		if ( ! $found ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
-			$cached = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}compro_quiz_questions WHERE quiz_id = %d", $quiz_id ) );
-			wp_cache_set( $cache_key, $cached, COMPRO_CACHE_GROUP );
-		}
-		$question_ids = $cached;
-		if ( ! empty( $question_ids ) ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
-			$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE question_id IN (' . implode( ',', array_fill( 0, count( $question_ids ), '%d' ) ) . ')', array_merge( array( $wpdb->prefix . 'compro_quiz_options' ), array_map( 'absint', $question_ids ) ) ) );
-			wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
-		}
-
-		// Collect submission ids to clean up answers.
-		$cache_key = compro_cache_key( 'Quiz::delete_quiz:2', array( $quiz_id ) );
-		$cached    = wp_cache_get( $cache_key, COMPRO_CACHE_GROUP, false, $found );
-		if ( ! $found ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
-			$cached = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}compro_quiz_submissions WHERE quiz_id = %d", $quiz_id ) );
-			wp_cache_set( $cache_key, $cached, COMPRO_CACHE_GROUP );
-		}
-		$submission_ids = $cached;
-		if ( ! empty( $submission_ids ) ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
-			$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE submission_id IN (' . implode( ',', array_fill( 0, count( $submission_ids ), '%d' ) ) . ')', array_merge( array( $wpdb->prefix . 'compro_quiz_answers' ), array_map( 'absint', $submission_ids ) ) ) );
-			wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
-		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
-		$wpdb->delete( $wpdb->prefix . 'compro_quiz_questions', array( 'quiz_id' => $quiz_id ), array( '%d' ) );
-		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
-		$wpdb->delete( $wpdb->prefix . 'compro_quiz_submissions', array( 'quiz_id' => $quiz_id ), array( '%d' ) );
-		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
-
+		// Questions, options, submissions and answers are removed by delete_quiz_data().
 		wp_delete_post( $quiz_id, true );
 
 		return rest_ensure_response( array( 'id' => $quiz_id, 'deleted' => true ) );
@@ -754,19 +742,22 @@ class Quiz extends \Compro\Classes\Courses {
 		}
 		$next_order = (int) $cached;
 
+		$this->maybe_upgrade_questions_table();
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
 		$wpdb->insert(
 			$wpdb->prefix . 'compro_quiz_questions',
 			array(
-				'quiz_id'       => (int) $quiz->ID,
-				'question_type' => $type,
-				'question_text' => $text,
-				'explanation'   => wp_kses_post( $request['explanation'] ?? '' ),
-				'points'        => max( 1, absint( $request['points'] ?? 1 ) ),
-				'menu_order'    => $next_order,
-				'status'        => 'active',
+				'quiz_id'               => (int) $quiz->ID,
+				'question_type'         => $type,
+				'question_text'         => $text,
+				'explanation'           => wp_kses_post( $request['explanation'] ?? '' ),
+				'incorrect_explanation' => wp_kses_post( $request['incorrect_explanation'] ?? '' ),
+				'points'                => max( 1, absint( $request['points'] ?? 1 ) ),
+				'menu_order'            => $next_order,
+				'status'                => 'active',
 			),
-			array( '%d', '%s', '%s', '%s', '%d', '%d', '%s' )
+			array( '%d', '%s', '%s', '%s', '%s', '%d', '%d', '%s' )
 		);
 		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
 		$question_id = (int) $wpdb->insert_id;
@@ -815,6 +806,11 @@ class Quiz extends \Compro\Classes\Courses {
 		if ( isset( $request['explanation'] ) ) {
 			$data['explanation'] = wp_kses_post( $request['explanation'] );
 			$formats[]           = '%s';
+		}
+		if ( isset( $request['incorrect_explanation'] ) ) {
+			$this->maybe_upgrade_questions_table();
+			$data['incorrect_explanation'] = wp_kses_post( $request['incorrect_explanation'] );
+			$formats[]                     = '%s';
 		}
 		if ( isset( $request['points'] ) ) {
 			$data['points'] = max( 1, absint( $request['points'] ) );
@@ -1120,7 +1116,7 @@ class Quiz extends \Compro\Classes\Courses {
 				'points'         => $points,
 				'points_awarded' => $awarded,
 				'is_correct'     => (bool) $graded['is_correct'],
-				'explanation'    => $question['explanation'] ?? '',
+				'explanation'    => $this->get_review_explanation( $question, (bool) $graded['is_correct'] ),
 				'correct'        => $question['correct'] ?? null,
 				'your_answer'    => $graded['display'],
 			);
@@ -1354,6 +1350,8 @@ class Quiz extends \Compro\Classes\Courses {
 			'attempts_left' => $max_attempts > 0 ? max( 0, $max_attempts - count( $attempts ) ) : 0,
 			'unlimited'     => 0 === $max_attempts,
 			'review'        => $latest ? $this->build_review( (int) $latest->id, $quiz_id ) : array(),
+			// Latest attempt shaped like the submit response, so an open result screen can refresh after grading.
+			'latest'        => $latest ? $this->build_result_response( $latest, $quiz_id, $user_id, $max_attempts, count( $attempts ) ) : null,
 		) );
 	}
 
@@ -1455,7 +1453,7 @@ class Quiz extends \Compro\Classes\Courses {
 		}
 		if ( isset( $request['trigger_type'] ) ) {
 			$trigger_type = sanitize_text_field( $request['trigger_type'] );
-			if ( ! in_array( $trigger_type, array( 'none', 'after_lesson', 'after_section', 'after_course' ), true ) ) {
+			if ( ! in_array( $trigger_type, array( 'none', 'after_lesson', 'after_section', 'after_course', 'after_topic' ), true ) ) {
 				$trigger_type = 'none';
 			}
 			update_post_meta( $quiz_id, 'compro_quiz_trigger_type', $trigger_type );
@@ -1464,10 +1462,13 @@ class Quiz extends \Compro\Classes\Courses {
 			// A quiz lives in exactly one place, so keep at most a single lesson / section.
 			$lessons  = ( 'after_lesson' === $trigger_type ) ? array_values( array_unique( array_map( 'absint', (array) ( $request['trigger_lessons'] ?? array() ) ) ) ) : array();
 			$sections = ( 'after_section' === $trigger_type ) ? array_values( array_unique( array_map( 'absint', (array) ( $request['trigger_sections'] ?? array() ) ) ) ) : array();
+			$topics   = ( 'after_topic' === $trigger_type ) ? array_values( array_unique( array_map( 'absint', (array) ( $request['trigger_topics'] ?? array() ) ) ) ) : array();
 			$lessons  = array_slice( $lessons, 0, 1 );
 			$sections = array_slice( $sections, 0, 1 );
+			$topics   = array_slice( $topics, 0, 1 );
 			update_post_meta( $quiz_id, 'compro_quiz_trigger_lessons', $lessons );
 			update_post_meta( $quiz_id, 'compro_quiz_trigger_sections', $sections );
+			update_post_meta( $quiz_id, 'compro_quiz_trigger_topics', $topics );
 		}
 	}
 
@@ -1475,11 +1476,11 @@ class Quiz extends \Compro\Classes\Courses {
 	 * Resolve a quiz's trigger type, defaulting to "none" (not placed).
 	 *
 	 * @param int $quiz_id Quiz post ID.
-	 * @return string One of none, after_lesson, after_section, after_course.
+	 * @return string One of none, after_lesson, after_section, after_course, after_topic.
 	 */
 	private function get_quiz_trigger_type( int $quiz_id ): string {
 		$type = get_post_meta( $quiz_id, 'compro_quiz_trigger_type', true );
-		return in_array( $type, array( 'none', 'after_lesson', 'after_section', 'after_course' ), true ) ? $type : 'none';
+		return in_array( $type, array( 'none', 'after_lesson', 'after_section', 'after_course', 'after_topic' ), true ) ? $type : 'none';
 	}
 
 	/**
@@ -1503,7 +1504,7 @@ class Quiz extends \Compro\Classes\Courses {
 
 		$data = array(
 			'id'             => $quiz_id,
-			'title'          => get_the_title( $quiz_id ),
+			'title'          => compro_plain_title( $quiz_id ),
 			'course_id'      => (int) $quiz->post_parent,
 			'status'         => $quiz->post_status,
 			'pass_score'     => (int) get_post_meta( $quiz_id, 'compro_quiz_pass_score', true ),
@@ -1511,6 +1512,7 @@ class Quiz extends \Compro\Classes\Courses {
 			'trigger_type'   => $this->get_quiz_trigger_type( $quiz_id ),
 			'trigger_lessons' => array_map( 'absint', (array) get_post_meta( $quiz_id, 'compro_quiz_trigger_lessons', true ) ),
 			'trigger_sections' => array_map( 'absint', (array) get_post_meta( $quiz_id, 'compro_quiz_trigger_sections', true ) ),
+			'trigger_topics' => array_values( array_filter( array_map( 'absint', (array) get_post_meta( $quiz_id, 'compro_quiz_trigger_topics', true ) ) ) ),
 			'question_count' => $question_count,
 			'can_manage'     => $is_manager,
 			'can_take'       => $is_manager || $this->is_active_course_member( (int) $quiz->post_parent, get_current_user_id() ),
@@ -1653,7 +1655,8 @@ class Quiz extends \Compro\Classes\Courses {
 		);
 
 		if ( $reveal ) {
-			$data['explanation'] = (string) $row->explanation;
+			$data['explanation']           = (string) $row->explanation;
+			$data['incorrect_explanation'] = (string) ( $row->incorrect_explanation ?? '' );
 
 			switch ( $type ) {
 				case 'single':
@@ -1953,7 +1956,7 @@ class Quiz extends \Compro\Classes\Courses {
 				'points'         => (int) $question['points'],
 				'points_awarded' => $ans ? (int) $ans->points_awarded : 0,
 				'is_correct'     => $ans ? (bool) $ans->is_correct : false,
-				'explanation'    => $question['explanation'] ?? '',
+				'explanation'    => $this->get_review_explanation( $question, $ans && (bool) $ans->is_correct ),
 				'correct'        => $question['correct'] ?? null,
 				'your_answer'    => $ans ? ( $ans->answer_text !== '' && null !== $ans->answer_text ? $ans->answer_text : $ans->selected_options ) : '',
 			);
@@ -2441,5 +2444,124 @@ class Quiz extends \Compro\Classes\Courses {
 		 * @param bool   $reveal  Whether correct-answer data is included.
 		 */
 		return (array) apply_filters( 'compro_quiz_shape_question', $data, $row, $options, $reveal );
+	}
+
+	/**
+	 * Add the incorrect_explanation column, since plugin updates do not re-run activation.
+	 *
+	 * @return void
+	 */
+	public function maybe_upgrade_questions_table(): void {
+		global $wpdb;
+
+		if ( self::QUESTIONS_DB_VERSION === get_option( self::QUESTIONS_DB_OPTION ) ) {
+			return;
+		}
+
+		$table = $wpdb->prefix . 'compro_quiz_questions';
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- One-time schema upgrade of a plugin table.
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+			return;
+		}
+		if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table, 'incorrect_explanation' ) ) ) {
+			$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD COLUMN incorrect_explanation text NULL AFTER explanation', $table ) );
+		}
+		// phpcs:enable
+
+		update_option( self::QUESTIONS_DB_OPTION, self::QUESTIONS_DB_VERSION );
+	}
+
+	/**
+	 * Review text for an answer: the wrong-answer message when one is set and the answer is wrong.
+	 *
+	 * @param array $question   Manager-shaped question.
+	 * @param bool  $is_correct Whether the answer was correct.
+	 * @return string
+	 */
+	public function get_review_explanation( array $question, bool $is_correct ): string {
+		$incorrect = (string) ( $question['incorrect_explanation'] ?? '' );
+
+		return ! $is_correct && '' !== trim( $incorrect ) ? $incorrect : (string) ( $question['explanation'] ?? '' );
+	}
+
+	/**
+	 * Delete a quiz's questions, options, submissions and answers when the quiz post is deleted.
+	 *
+	 * @param int $post_id Post ID being deleted.
+	 * @return void
+	 */
+	public function delete_quiz_data( int $post_id ): void {
+		$quiz = get_post( $post_id );
+		if ( ! $quiz || 'compro-quiz' !== $quiz->post_type ) {
+			return;
+		}
+		global $wpdb;
+		$quiz_id = (int) $quiz->ID;
+
+		// Collect question ids to clean up options.
+		$cache_key = compro_cache_key( 'Quiz::delete_quiz', array( $quiz_id ) );
+		$cached    = wp_cache_get( $cache_key, COMPRO_CACHE_GROUP, false, $found );
+		if ( ! $found ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+			$cached = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}compro_quiz_questions WHERE quiz_id = %d", $quiz_id ) );
+			wp_cache_set( $cache_key, $cached, COMPRO_CACHE_GROUP );
+		}
+		$question_ids = $cached;
+		if ( ! empty( $question_ids ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+			$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE question_id IN (' . implode( ',', array_fill( 0, count( $question_ids ), '%d' ) ) . ')', array_merge( array( $wpdb->prefix . 'compro_quiz_options' ), array_map( 'absint', $question_ids ) ) ) );
+			wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+		}
+
+		// Collect submission ids to clean up answers.
+		$cache_key = compro_cache_key( 'Quiz::delete_quiz:2', array( $quiz_id ) );
+		$cached    = wp_cache_get( $cache_key, COMPRO_CACHE_GROUP, false, $found );
+		if ( ! $found ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+			$cached = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}compro_quiz_submissions WHERE quiz_id = %d", $quiz_id ) );
+			wp_cache_set( $cache_key, $cached, COMPRO_CACHE_GROUP );
+		}
+		$submission_ids = $cached;
+		if ( ! empty( $submission_ids ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+			$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE submission_id IN (' . implode( ',', array_fill( 0, count( $submission_ids ), '%d' ) ) . ')', array_merge( array( $wpdb->prefix . 'compro_quiz_answers' ), array_map( 'absint', $submission_ids ) ) ) );
+			wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$wpdb->delete( $wpdb->prefix . 'compro_quiz_questions', array( 'quiz_id' => $quiz_id ), array( '%d' ) );
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$wpdb->delete( $wpdb->prefix . 'compro_quiz_submissions', array( 'quiz_id' => $quiz_id ), array( '%d' ) );
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+	}
+
+	/**
+	 * Build the submit-response shape for a stored attempt.
+	 *
+	 * @param object $row          Submission row.
+	 * @param int    $quiz_id      Quiz ID.
+	 * @param int    $user_id      Student.
+	 * @param int    $max_attempts Allowed attempts (0 = unlimited).
+	 * @param int    $completed    Completed attempts so far.
+	 * @return array
+	 */
+	private function build_result_response( $row, int $quiz_id, int $user_id, int $max_attempts, int $completed ): array {
+		$response = array(
+			'submission_id' => (int) $row->id,
+			'score'         => (int) $row->score,
+			'max_score'     => (int) $row->max_score,
+			'percentage'    => $row->max_score > 0 ? round( ( $row->score / $row->max_score ) * 100, 2 ) : 0,
+			'pass_score'    => (int) get_post_meta( $quiz_id, 'compro_quiz_pass_score', true ),
+			'passed'        => (bool) $row->passed,
+			'time_taken'    => (int) $row->time_taken,
+			'attempt'       => (int) $row->attempt,
+			'attempts_left' => $max_attempts > 0 ? max( 0, $max_attempts - $completed ) : 0,
+			'unlimited'     => 0 === $max_attempts,
+			'review'        => $this->build_review( (int) $row->id, $quiz_id ),
+		);
+
+		/** This filter is documented in inc/classes/courses/class-quiz.php (submit_quiz). */
+		return (array) apply_filters( 'compro_quiz_submit_response', $response, $quiz_id, (int) $row->id, $user_id );
 	}
 }
