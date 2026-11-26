@@ -988,6 +988,13 @@ class Courses extends WP_REST_Controller {
 				'sanitize_callback' => 'sanitize_text_field',
 				'validate_callback' => 'rest_validate_request_arg',
 			),
+			'group_id'     => array(
+				'description'       => __( 'Only courses linked to this group.', 'truecommunity' ),
+				'type'              => 'integer',
+				'default'           => 0,
+				'sanitize_callback' => 'absint',
+				'validate_callback' => 'rest_validate_request_arg',
+			),
 			'with_resume'  => array(
 				'description'       => __( 'Attach the next unfinished lesson, topic or quiz for the current user.', 'truecommunity' ),
 				'type'              => 'boolean',
@@ -1012,7 +1019,20 @@ class Courses extends WP_REST_Controller {
 	 */
 	public function get_items_permissions_check( $request ) {
 		$logged_in = compro_rest_logged_in_check();
-		if ( is_wp_error( $logged_in ) || empty( $request['slug'] ) ) {
+		if ( is_wp_error( $logged_in ) ) {
+			return $logged_in;
+		}
+
+		// A group's course list is for the group's members.
+		if ( ! empty( $request['group_id'] ) && ! compro_has_user_group_access_permission( (int) $request['group_id'], get_current_user_id() ) ) {
+			return new \WP_Error(
+				'rest_group_blocked',
+				__( 'You do not have access permission to this group.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		if ( empty( $request['slug'] ) ) {
 			return $logged_in;
 		}
 
@@ -1235,6 +1255,11 @@ class Courses extends WP_REST_Controller {
 			$query_args['s'] = $search;
 		}
 
+		if ( ! empty( $request['group_id'] ) ) {
+			$group_course_ids        = Groups::get_instance()->get_group_course_ids( (int) $request['group_id'] );
+			$query_args['post__in'] = $group_course_ids ? $group_course_ids : array( 0 );
+		}
+
 		if ( 'created-courses' === $context ) {
 			$user = wp_get_current_user();
 			if ( $user->ID ) {
@@ -1427,8 +1452,11 @@ class Courses extends WP_REST_Controller {
 			'post_type'      => 'compro-courses',
 			'post_status'    => $post_statuses,
 			'posts_per_page' => $per_page,
-			'orderby'        => 'date',
-			'order'          => 'DESC',
+			// ID tiebreak keeps same-second posts in a stable order for the ID cursor.
+			'orderby'        => array(
+				'date' => 'DESC',
+				'ID'   => 'DESC',
+			),
 			'section'        => $section,
 		);
 
@@ -1439,6 +1467,10 @@ class Courses extends WP_REST_Controller {
 
 		if ( ! empty( $args['s'] ) ) {
 			$query_args['s'] = $args['s'];
+		}
+
+		if ( isset( $args['post__in'] ) && is_array( $args['post__in'] ) ) {
+			$query_args['post__in'] = array_map( 'absint', $args['post__in'] );
 		}
 
 		if ( ! empty( $author ) ) {

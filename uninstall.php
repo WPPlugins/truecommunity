@@ -19,6 +19,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
  */
 const COMPRO_UNINSTALL_TABLES = array(
 	'compro_activity_logs',
+	'compro_course_activity',
 	'compro_course_enroll_groups',
 	'compro_course_enrollment',
 	'compro_course_groups',
@@ -28,6 +29,8 @@ const COMPRO_UNINSTALL_TABLES = array(
 	'compro_friends',
 	'compro_group_members',
 	'compro_group_privacy',
+	'compro_media_folders',
+	'compro_media_items',
 	'compro_message_participants',
 	'compro_message_threads',
 	'compro_messages',

@@ -94,6 +94,8 @@ class Main {
 		Authenticators::get_instance(); // JWT authentication: login endpoint + token generation
 		Block_Editor::get_instance(); // Clean Gutenberg editor page for lesson editing
 		Settings::get_instance(); // Top-level "TrueCommunity" admin menu
+		Media_Folders::get_instance(); // Photos/Files media index + nested folders REST API
+		Documents::get_instance(); // Documents directory, profile and group files REST API
 	}
 
 	/**

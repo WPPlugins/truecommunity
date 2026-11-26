@@ -895,3 +895,122 @@ function compro_is_site_member( int $user_id ): bool {
 
 	return ! is_multisite() || is_super_admin( $user_id ) || is_user_member_of_blog( $user_id );
 }
+
+/**
+ * Group permission settings and their defaults (who may do each action).
+ *
+ * Values: 'members' (every active member), 'mods' (admins and moderators), 'admins'.
+ * Defaults keep the behaviour groups had before these settings existed.
+ *
+ * @return array<string,string> Setting key => default value.
+ */
+function compro_group_settings_defaults(): array {
+	return array(
+		'post'     => 'members', // Publish posts in Discussion.
+		'invite'   => 'mods',    // Invite people to the group.
+		'media'    => 'members', // Add photos and videos.
+		'document' => 'members', // Add files.
+		'message'  => 'mods',    // Message the group's members.
+	);
+}
+
+/**
+ * A group's permission settings, defaults filled in.
+ *
+ * @param int $group_id Group (post) ID.
+ * @return array<string,string>
+ */
+function compro_get_group_settings( int $group_id ): array {
+	$defaults = compro_group_settings_defaults();
+	$saved    = get_post_meta( $group_id, '_compro_group_settings', true );
+	$saved    = is_array( $saved ) ? $saved : array();
+
+	$settings = array();
+	foreach ( $defaults as $key => $default ) {
+		$value            = isset( $saved[ $key ] ) ? (string) $saved[ $key ] : '';
+		$settings[ $key ] = in_array( $value, array( 'members', 'mods', 'admins' ), true ) ? $value : $default;
+	}
+
+	return $settings;
+}
+
+/**
+ * Save a group's permission settings; unknown keys and values are dropped.
+ *
+ * @param int   $group_id Group (post) ID.
+ * @param array $settings Setting key => value.
+ * @return array<string,string> The saved settings.
+ */
+function compro_update_group_settings( int $group_id, array $settings ): array {
+	$current = compro_get_group_settings( $group_id );
+	foreach ( $current as $key => $value ) {
+		if ( isset( $settings[ $key ] ) && in_array( $settings[ $key ], array( 'members', 'mods', 'admins' ), true ) ) {
+			$current[ $key ] = $settings[ $key ];
+		}
+	}
+	update_post_meta( $group_id, '_compro_group_settings', $current );
+
+	return $current;
+}
+
+/**
+ * Whether a user may do a group action under the group's permission settings.
+ *
+ * Site admins always may; otherwise the user must be an active member whose
+ * role meets the setting (members < mods < admins).
+ *
+ * @param int    $group_id Group (post) ID.
+ * @param int    $user_id  User ID.
+ * @param string $action   Setting key: post, invite, media, document, message.
+ * @return bool
+ */
+function compro_user_can_group_action( int $group_id, int $user_id, string $action ): bool {
+	if ( ! $user_id ) {
+		return false;
+	}
+	if ( user_can( $user_id, 'manage_options' ) ) {
+		return true;
+	}
+
+	global $wpdb;
+	$cache_key = compro_cache_key( 'compro_user_can_group_action', array( $group_id, $user_id ) );
+	$role      = wp_cache_get( $cache_key, COMPRO_CACHE_GROUP, false, $found );
+	if ( ! $found ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$role = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT role FROM %i WHERE group_id = %d AND member_id = %d AND status = 'active' LIMIT 1",
+				$wpdb->prefix . 'compro_group_members',
+				$group_id,
+				$user_id
+			)
+		);
+		wp_cache_set( $cache_key, $role, COMPRO_CACHE_GROUP );
+	}
+
+	if ( null === $role ) {
+		return false;
+	}
+
+	$settings = compro_get_group_settings( $group_id );
+	$required = $settings[ $action ] ?? 'admins';
+
+	if ( 'members' === $required ) {
+		return true;
+	}
+	if ( 'mods' === $required ) {
+		return in_array( $role, array( 'admin', 'moderator' ), true );
+	}
+
+	return 'admin' === $role;
+}
+
+/**
+ * Whether a story's title is hidden on display (a title made up for an untitled imported post).
+ *
+ * @param int $post_id Story ID.
+ * @return bool
+ */
+function compro_story_hides_title( int $post_id ): bool {
+	return (bool) get_post_meta( $post_id, '_compro_hide_title', true );
+}

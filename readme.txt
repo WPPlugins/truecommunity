@@ -4,7 +4,7 @@ Tags: community, lms, courses, social network, groups
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 0.1.5
+Stable tag: 0.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -337,6 +337,20 @@ TrueCommunity does not call any external service on its own and sends nothing in
 
 == Changelog ==
 
+= 0.2.0 - 2026-11-27 =
+* New: Documents. A Documents page (All Documents, My Documents, My Groups) where members find, upload, search, sort and organize files in folders. Files shared in posts show up here automatically. Each file and folder can be Public, Friends or Only Me, and folders download as a ZIP or share a download link. Documents is on by default; turn it off in Settings > Modules.
+* New: A Documents tab on member profiles that shows only what the visitor is allowed to see.
+* New: Group Photos and Files tabs with folders and subfolders, moving photos and files between folders, and folder privacy (all group members, admins and moderators, or only me).
+* New: Group Manage page for group admins: name and description, privacy, who can post, invite, add photos, add files and send group messages, group photo, cover photo, and delete.
+* New: A Courses tab in groups. Group admins can link a course, and every member, now and later, is enrolled.
+* New: Group messages. Send a message to the whole group or privately to chosen members, individually or as a new conversation.
+* Improvement: "Only Me" now means only the person who shared it, site administrators included.
+* Improvement: Every group admin can delete the group, not only the member who created it.
+* Improvement: "Load More" in lists no longer repeats or skips items when new ones are added meanwhile.
+* Fix: Creating a group through the REST API now follows the same rule as the Create Group button (site administrators only).
+* Developer: New REST routes: `media-folders` (list, create, update, delete, move), `documents` (list, update, delete, folders, folder ZIP download), `entity-stories/photos`, `entity-stories/files` and `groups/{id}/avatar`.
+* Developer: Removed the unused `GET /post-sticky` list route. Pin and status routes are unchanged.
+
 = 0.1.5 - 2026-11-19 =
 * New: Group chats. Pick more than one person in New message to start a group, give it a name if you like, and chat together. Group admins can rename the group and add or remove people, and anyone can leave. If the admin leaves, the longest-standing member takes over. Blocking someone closes only your direct chat with them; group chats you share stay open.
 * New: A single conversation list for direct messages and group chats, with search by group name or member name.
@@ -399,6 +413,9 @@ TrueCommunity does not call any external service on its own and sends nothing in
 * Initial release.
 
 == Upgrade Notice ==
+
+= 0.2.0 =
+Documents, group Photos and Files with folders, a group Manage page, group Courses and group messages. Documents is on by default and can be turned off in Settings > Modules. "Only Me" items are now hidden from site administrators too.
 
 = 0.1.5 =
 Group chats, private message files, a wrong-answer message for quiz questions and LearnDash-style lesson order.

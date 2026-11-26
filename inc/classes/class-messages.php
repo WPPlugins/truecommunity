@@ -80,6 +80,10 @@ class Messages extends WP_REST_Controller {
 		// Realtime: push new data via WordPress Heartbeat API.
 		add_filter( 'heartbeat_received', array( $this, 'heartbeat_received' ), 10, 2 );
 		add_filter( 'heartbeat_nopriv_received', array( $this, 'heartbeat_received' ), 10, 2 );
+
+		// Keep a community group's member chat in step with its membership.
+		add_action( 'compro_group_member_added', array( $this, 'sync_group_chat_member' ), 10, 3 );
+		add_action( 'compro_group_member_removed', array( $this, 'sync_group_chat_member' ), 10, 2 );
 	}
 
 	// -----------------------------------------------------------------------
@@ -175,6 +179,7 @@ class Messages extends WP_REST_Controller {
 		);
 
 		$this->register_group_routes();
+		$this->register_community_group_routes();
 
 		// GET / POST /messages/threads/{thread_id}/messages
 		register_rest_route(
@@ -696,56 +701,11 @@ class Messages extends WP_REST_Controller {
 		}
 
 		$messages_table = $wpdb->base_prefix . 'compro_messages';
-		$threads_table  = $wpdb->base_prefix . 'compro_message_threads';
 
-		$now = current_time( 'mysql' );
-
-		$row_data = array(
-			'thread_id'      => $thread_id,
-			'sender_user_id' => $user_id,
-			'message_type'   => $type ?: 'text',
-			'content'        => wp_kses_post( $content ),
-			'created_at'     => $now,
-		);
-
-		if ( null !== $meta_data ) {
-			$row_data['meta_data'] = $meta_data;
-		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
-		$inserted = $wpdb->insert( $messages_table, $row_data );
-		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
-
-		if ( ! $inserted ) {
+		$message_id = $this->store_message( $thread_id, $user_id, $type ?: 'text', $content, $meta_data );
+		if ( ! $message_id ) {
 			return new WP_Error( 'send_failed', __( 'Failed to send message.', 'truecommunity' ), array( 'status' => 500 ) );
 		}
-
-		$message_id = (int) $wpdb->insert_id;
-
-		// Update thread last_message pointers.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
-		$wpdb->update(
-			$threads_table,
-			array(
-				'last_message_id' => $message_id,
-				'last_message_at' => $now,
-			),
-			array( 'id' => $thread_id )
-		);
-		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
-
-		// Mark sender's own read cursor.
-		$participants_table = $wpdb->base_prefix . 'compro_message_participants';
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
-		$wpdb->update(
-			$participants_table,
-			array( 'last_read_message_id' => $message_id ),
-			array(
-				'thread_id' => $thread_id,
-				'user_id'   => $user_id,
-			)
-		);
-		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
 
 		$cache_key = compro_cache_key( 'Messages::send_message', array( $message_id ) );
 		$cached    = wp_cache_get( $cache_key, COMPRO_CACHE_GROUP, false, $found );
@@ -2650,5 +2610,490 @@ class Messages extends WP_REST_Controller {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Insert a message, move the thread's last-message pointers and the sender's read cursor.
+	 *
+	 * @param int         $thread_id Thread ID.
+	 * @param int         $user_id   Sender ID.
+	 * @param string      $type      Message type (text, image, file, mixed).
+	 * @param string      $content   Message text.
+	 * @param string|null $meta_data JSON meta (attachments), or null.
+	 * @return int Message ID, or 0 on failure.
+	 */
+	private function store_message( int $thread_id, int $user_id, string $type, string $content, ?string $meta_data = null ): int {
+		global $wpdb;
+
+		$now      = current_time( 'mysql' );
+		$row_data = array(
+			'thread_id'      => $thread_id,
+			'sender_user_id' => $user_id,
+			'message_type'   => $type,
+			'content'        => wp_kses_post( $content ),
+			'created_at'     => $now,
+		);
+
+		if ( null !== $meta_data ) {
+			$row_data['meta_data'] = $meta_data;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$inserted = $wpdb->insert( $wpdb->base_prefix . 'compro_messages', $row_data );
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+
+		if ( ! $inserted ) {
+			return 0;
+		}
+
+		$message_id = (int) $wpdb->insert_id;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$wpdb->update(
+			$wpdb->base_prefix . 'compro_message_threads',
+			array(
+				'last_message_id' => $message_id,
+				'last_message_at' => $now,
+			),
+			array( 'id' => $thread_id )
+		);
+
+		// The sender has read their own message.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$wpdb->update(
+			$wpdb->base_prefix . 'compro_message_participants',
+			array( 'last_read_message_id' => $message_id ),
+			array(
+				'thread_id' => $thread_id,
+				'user_id'   => $user_id,
+			)
+		);
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+
+		return $message_id;
+	}
+
+	// -----------------------------------------------------------------------
+	// Community group messages (BuddyBoss "Send Messages" parity)
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Register the route for messaging a community group's members.
+	 *
+	 * @return void
+	 */
+	private function register_community_group_routes(): void {
+		// POST /messages/community-groups/{group_id}
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/community-groups/(?P<group_id>[\d]+)',
+			array(
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'send_community_group_message' ),
+					'permission_callback' => array( $this, 'community_group_message_permissions_check' ),
+					'args'                => array(
+						'content'    => array(
+							'type'     => 'string',
+							'required' => true,
+						),
+						'recipients' => array(
+							'type'        => 'string',
+							'default'     => 'all',
+							'enum'        => array( 'all', 'selected' ),
+							'description' => __( 'Message every member, or only the chosen ones.', 'truecommunity' ),
+						),
+						'user_ids'   => array(
+							'type'    => 'array',
+							'default' => array(),
+							'items'   => array( 'type' => 'integer' ),
+						),
+						'delivery'   => array(
+							'type'        => 'string',
+							'default'     => 'thread',
+							'enum'        => array( 'thread', 'individual' ),
+							'description' => __( 'One conversation with everyone, or a private message to each person.', 'truecommunity' ),
+						),
+						'attachments' => array(
+							'type'    => 'array',
+							'default' => array(),
+						),
+					),
+				),
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_community_group_message_summary' ),
+					'permission_callback' => array( $this, 'community_group_message_permissions_check' ),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Permission check: the group's message setting decides who may message its members.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return bool|WP_Error
+	 */
+	public function community_group_message_permissions_check( WP_REST_Request $request ): bool|WP_Error {
+		$logged_in = $this->is_logged_in();
+		if ( is_wp_error( $logged_in ) ) {
+			return $logged_in;
+		}
+
+		$group_id = (int) $request->get_param( 'group_id' );
+		if ( 'compro_groups' !== get_post_type( $group_id ) ) {
+			return new WP_Error( 'rest_group_not_found', __( 'Group not found.', 'truecommunity' ), array( 'status' => 404 ) );
+		}
+
+		if ( ! Settings\Modules::is_enabled( 'messages' ) || ! compro_user_can_group_action( $group_id, get_current_user_id(), 'message' ) ) {
+			return new WP_Error( 'rest_forbidden', __( 'You are not allowed to message this group\'s members.', 'truecommunity' ), array( 'status' => 403 ) );
+		}
+
+		return $this->attachments_permissions_check( $request );
+	}
+
+	/**
+	 * POST /messages/community-groups/{group_id} — message a group's members.
+	 *
+	 * "thread" puts everyone in one conversation (the group's own chat when all
+	 * members are messaged); "individual" sends each person a private message.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function send_community_group_message( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$user_id  = get_current_user_id();
+		$group_id = (int) $request->get_param( 'group_id' );
+		$content  = trim( wp_kses_post( (string) $request->get_param( 'content' ) ) );
+		$delivery = (string) $request->get_param( 'delivery' );
+		$to_all   = 'selected' !== $request->get_param( 'recipients' );
+		$media    = $this->build_community_message_media( (array) $request->get_param( 'attachments' ) );
+
+		if ( '' === trim( wp_strip_all_tags( $content ) ) && null === $media['meta'] ) {
+			return new WP_Error( 'empty', __( 'Write a message or attach a file first.', 'truecommunity' ), array( 'status' => 400 ) );
+		}
+
+		// People who blocked each other are left out, as in direct messages.
+		$recipients = $this->get_messageable_group_member_ids( $group_id, $user_id );
+		if ( ! $to_all ) {
+			$chosen     = array_map( 'absint', (array) $request->get_param( 'user_ids' ) );
+			$recipients = array_values( array_intersect( $recipients, $chosen ) );
+		}
+
+		if ( empty( $recipients ) ) {
+			return new WP_Error( 'compro_no_recipients', __( 'There is no one to message.', 'truecommunity' ), array( 'status' => 400 ) );
+		}
+
+		if ( 'individual' === $delivery ) {
+			$thread_id = 0;
+			foreach ( $recipients as $recipient_id ) {
+				$thread_id = $this->find_or_create_direct_thread( $user_id, $recipient_id );
+				if ( $thread_id ) {
+					$this->store_message( $thread_id, $user_id, $media['type'], $content, $media['meta'] );
+				}
+			}
+
+			return new WP_REST_Response(
+				array(
+					'delivery'  => 'individual',
+					'sent'      => count( $recipients ),
+					'to_all'    => $to_all,
+					'thread_id' => 1 === count( $recipients ) ? $thread_id : 0,
+					'item'      => 1 === count( $recipients ) && $thread_id ? $this->prepare_thread( $this->get_thread_row( $thread_id ), $user_id ) : null,
+				),
+				200
+			);
+		}
+
+		if ( $to_all ) {
+			$thread_id = $this->get_community_group_thread( $group_id, $user_id, $recipients );
+		} elseif ( 1 === count( $recipients ) ) {
+			$thread_id = $this->find_or_create_direct_thread( $user_id, $recipients[0] );
+		} else {
+			$thread_id = $this->find_or_create_selected_members_thread( $group_id, $user_id, $recipients );
+		}
+
+		if ( ! $thread_id || ! $this->store_message( $thread_id, $user_id, $media['type'], $content, $media['meta'] ) ) {
+			return new WP_Error( 'send_failed', __( 'Failed to send message.', 'truecommunity' ), array( 'status' => 500 ) );
+		}
+
+		return new WP_REST_Response(
+			array(
+				'delivery'  => 'thread',
+				'sent'      => count( $recipients ),
+				'to_all'    => $to_all,
+				'thread_id' => $thread_id,
+				'item'      => $this->prepare_thread( $this->get_thread_row( $thread_id ), $user_id ),
+			),
+			200
+		);
+	}
+
+	/**
+	 * The group's own member chat, created on first use and topped up with missing members.
+	 *
+	 * @param int   $group_id   Group (post) ID.
+	 * @param int   $actor_id   Sender.
+	 * @param int[] $member_ids Members to have in the chat (sender excluded).
+	 * @return int Thread ID, or 0 on failure.
+	 */
+	private function get_community_group_thread( int $group_id, int $actor_id, array $member_ids ): int {
+		$thread_id = (int) get_post_meta( $group_id, '_compro_group_message_thread_id', true );
+		$thread    = $thread_id ? $this->get_thread_row( $thread_id ) : null;
+
+		if ( ! $thread || 'group' !== $thread->type ) {
+			$thread_id = $this->create_community_group_thread( $group_id, $actor_id, $member_ids );
+			if ( $thread_id ) {
+				update_post_meta( $group_id, '_compro_group_message_thread_id', $thread_id );
+			}
+			return $thread_id;
+		}
+
+		$current = array_map( 'intval', wp_list_pluck( $this->get_participants( $thread_id ), 'id' ) );
+		$missing = array_values( array_diff( array_unique( array_merge( array( $actor_id ), $member_ids ) ), $current ) );
+
+		if ( $missing ) {
+			foreach ( $missing as $member_id ) {
+				$this->insert_participant( $thread_id, $member_id, 'member', (int) $thread->last_message_id );
+			}
+			$this->add_system_message( $thread_id, $actor_id, array( 'event' => 'joined', 'users' => $missing ) );
+		}
+
+		return $thread_id;
+	}
+
+	/**
+	 * Create a group conversation named after a community group.
+	 *
+	 * @param int   $group_id   Group (post) ID.
+	 * @param int   $actor_id   Creator (becomes the chat admin).
+	 * @param int[] $member_ids Other people in the chat.
+	 * @param bool  $named      Name the chat after the group (false: members' names show instead).
+	 * @return int Thread ID, or 0 on failure.
+	 */
+	private function create_community_group_thread( int $group_id, int $actor_id, array $member_ids, bool $named = true ): int {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$inserted = $wpdb->insert(
+			$wpdb->base_prefix . 'compro_message_threads',
+			array(
+				'type'            => 'group',
+				'title'           => $named ? $this->sanitize_group_title( compro_plain_title( $group_id ) ) : null,
+				'creator_user_id' => $actor_id,
+				'created_at'      => current_time( 'mysql' ),
+			),
+			array( '%s', '%s', '%d', '%s' )
+		);
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+
+		$thread_id = $inserted ? (int) $wpdb->insert_id : 0;
+		if ( ! $thread_id ) {
+			return 0;
+		}
+
+		$this->insert_participant( $thread_id, $actor_id, 'admin', 0 );
+		foreach ( $member_ids as $member_id ) {
+			$this->insert_participant( $thread_id, (int) $member_id, 'member', 0 );
+		}
+
+		$this->add_system_message( $thread_id, $actor_id, array( 'event' => 'created' ) );
+
+		return $thread_id;
+	}
+
+	/**
+	 * Add a new active group member to the group's chat, or take out one who left or was blocked.
+	 *
+	 * Hooked to compro_group_member_added (with a status) and compro_group_member_removed (without).
+	 *
+	 * @param int    $group_id Group (post) ID.
+	 * @param int    $user_id  Member user ID.
+	 * @param string $status   New membership status ('' when removed).
+	 * @return void
+	 */
+	public function sync_group_chat_member( $group_id, $user_id, $status = '' ): void {
+		global $wpdb;
+
+		$group_id  = (int) $group_id;
+		$user_id   = (int) $user_id;
+		$thread_id = (int) get_post_meta( $group_id, '_compro_group_message_thread_id', true );
+		$thread    = $thread_id ? $this->get_thread_row( $thread_id ) : null;
+		if ( ! $thread || 'group' !== $thread->type || ! $user_id ) {
+			return;
+		}
+
+		$in_thread = $this->user_in_thread( $thread_id, $user_id );
+
+		if ( 'active' === $status ) {
+			if ( ! $in_thread ) {
+				$this->insert_participant( $thread_id, $user_id, 'member', (int) $thread->last_message_id );
+				$this->add_system_message( $thread_id, $user_id, array( 'event' => 'joined', 'users' => array( $user_id ) ) );
+			}
+			return;
+		}
+
+		if ( ! $in_thread ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom table; no WP API available.
+		$wpdb->delete(
+			$wpdb->base_prefix . 'compro_message_participants',
+			array(
+				'thread_id' => $thread_id,
+				'user_id'   => $user_id,
+			),
+			array( '%d', '%d' )
+		);
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+
+		if ( $this->get_participants( $thread_id ) ) {
+			$this->add_system_message( $thread_id, $user_id, array( 'event' => 'left' ) );
+		}
+	}
+	/**
+	 * Active group members the sender may message: not the sender, nobody blocked either way.
+	 *
+	 * @param int $group_id Group (post) ID.
+	 * @param int $user_id  Sender.
+	 * @return int[]
+	 */
+	private function get_messageable_group_member_ids( int $group_id, int $user_id ): array {
+		global $wpdb;
+
+		$cache_key = compro_cache_key( 'Messages::get_messageable_group_member_ids', array( $group_id, $user_id ) );
+		$cached    = wp_cache_get( $cache_key, COMPRO_CACHE_GROUP, false, $found );
+		if ( ! $found ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom tables; no WP API available.
+			$cached = $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT gm.member_id FROM %i gm
+					WHERE gm.group_id = %d AND gm.status = 'active' AND gm.member_id <> %d
+					AND NOT EXISTS (
+						SELECT 1 FROM %i f WHERE f.status = 'blocked'
+						AND ( ( f.user_id = %d AND f.friend_user_id = gm.member_id ) OR ( f.user_id = gm.member_id AND f.friend_user_id = %d ) )
+					)
+					ORDER BY gm.member_id ASC",
+					$wpdb->prefix . 'compro_group_members',
+					$group_id,
+					$user_id,
+					$wpdb->prefix . 'compro_friends',
+					$user_id,
+					$user_id
+				)
+			);
+			wp_cache_set( $cache_key, $cached, COMPRO_CACHE_GROUP );
+		}
+
+		return array_map( 'absint', (array) $cached );
+	}
+
+	/**
+	 * Message type and attachment meta for a group message, from attachment IDs.
+	 *
+	 * @param array $attachments Items with an id (and optional name); checked by attachments_permissions_check().
+	 * @return array{type:string, meta:?string}
+	 */
+	private function build_community_message_media( array $attachments ): array {
+		$image_exts = array( 'jpg', 'jpeg', 'png', 'gif', 'webp' );
+		$normalized = array();
+		$images     = 0;
+
+		foreach ( array_slice( $attachments, 0, \Compro\Classes\Settings\General::get_max_files() ) as $att ) {
+			$id  = is_array( $att ) && isset( $att['id'] ) ? absint( $att['id'] ) : 0;
+			$url = $id ? (string) wp_get_attachment_url( $id ) : '';
+			if ( '' === $url ) {
+				continue;
+			}
+			$path     = wp_parse_url( $url, PHP_URL_PATH ) ?: $url;
+			$ext      = strtolower( pathinfo( $path, PATHINFO_EXTENSION ) );
+			$is_image = in_array( $ext, $image_exts, true );
+			$name     = isset( $att['name'] ) ? sanitize_text_field( (string) $att['name'] ) : '';
+			$images  += $is_image ? 1 : 0;
+
+			$normalized[] = array(
+				'url'  => $url,
+				'id'   => $id,
+				'name' => '' !== $name ? $name : wp_basename( $path ),
+				'ext'  => $ext,
+				'type' => $is_image ? 'image' : 'file',
+				'blog' => get_current_blog_id(),
+			);
+		}
+
+		if ( ! $normalized ) {
+			return array( 'type' => 'text', 'meta' => null );
+		}
+
+		if ( count( $normalized ) === $images ) {
+			$type = 'image';
+		} elseif ( 0 === $images ) {
+			$type = 'file';
+		} else {
+			$type = 'mixed';
+		}
+
+		return array( 'type' => $type, 'meta' => wp_json_encode( array( 'attachments' => $normalized ) ) );
+	}
+
+	/**
+	 * Reuse the sender's earlier chat with exactly these members of the group, or start one.
+	 *
+	 * @param int   $group_id   Group (post) ID.
+	 * @param int   $actor_id   Sender.
+	 * @param int[] $member_ids Chosen members (sender excluded).
+	 * @return int Thread ID, or 0 on failure.
+	 */
+	private function find_or_create_selected_members_thread( int $group_id, int $actor_id, array $member_ids ): int {
+		$wanted = array_unique( array_map( 'intval', array_merge( array( $actor_id ), $member_ids ) ) );
+		sort( $wanted );
+
+		$known = array_map( 'intval', (array) get_post_meta( $group_id, '_compro_group_selected_threads', true ) );
+
+		foreach ( array_reverse( $known ) as $thread_id ) {
+			$thread = $this->get_thread_row( $thread_id );
+			if ( ! $thread || 'group' !== $thread->type || ! $this->user_in_thread( $thread_id, $actor_id ) ) {
+				continue;
+			}
+			$current = array_map( 'intval', wp_list_pluck( $this->get_participants( $thread_id ), 'id' ) );
+			sort( $current );
+			if ( $current === $wanted ) {
+				return $thread_id;
+			}
+		}
+
+		$thread_id = $this->create_community_group_thread( $group_id, $actor_id, $member_ids, false );
+		if ( $thread_id ) {
+			// Keep the newest few; older chats still live in Messages.
+			$known[] = $thread_id;
+			update_post_meta( $group_id, '_compro_group_selected_threads', array_slice( $known, -50 ) );
+		}
+
+		return $thread_id;
+	}
+
+	/**
+	 * GET /messages/community-groups/{group_id} — who the sender can reach and the group's chat.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response
+	 */
+	public function get_community_group_message_summary( WP_REST_Request $request ): WP_REST_Response {
+		$user_id   = get_current_user_id();
+		$group_id  = (int) $request->get_param( 'group_id' );
+		$thread_id = (int) get_post_meta( $group_id, '_compro_group_message_thread_id', true );
+		$thread    = $thread_id ? $this->get_thread_row( $thread_id ) : null;
+		$in_thread = $thread && 'group' === $thread->type && $this->user_in_thread( $thread_id, $user_id );
+
+		return new WP_REST_Response(
+			array(
+				'recipients'  => count( $this->get_messageable_group_member_ids( $group_id, $user_id ) ),
+				'thread_id'   => $in_thread ? $thread_id : 0,
+				'max_files'   => \Compro\Classes\Settings\General::get_max_files(),
+			),
+			200
+		);
 	}
 }

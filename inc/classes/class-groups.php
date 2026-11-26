@@ -173,7 +173,8 @@ class Groups extends WP_REST_Controller {
 
 		register_rest_route(
 			$this->namespace,
-			'/' . $this->rest_base . '/by-slug/(?P<slug>[a-zA-Z0-9\-]+)',
+			// Non-Latin names (Bangla, emoji) get percent-encoded slugs, so accept any segment.
+			'/' . $this->rest_base . '/by-slug/(?P<slug>[^/]+)',
 			array(
 				array(
 					'methods'             => WP_REST_Server::READABLE,
@@ -217,6 +218,7 @@ class Groups extends WP_REST_Controller {
 							'required'    => false,
 							'enum'        => array( 'remove', 'blocked', 'unblock', 'accept_request', 'reject_request', 'cancel_invitation' ),
 							'sanitize_callback' => 'sanitize_text_field',
+							'validate_callback' => 'rest_validate_request_arg',
 						),
 						'role'      => array(
 							'description' => __( 'New role for the member: admin, moderator, member.', 'truecommunity' ),
@@ -224,6 +226,7 @@ class Groups extends WP_REST_Controller {
 							'required'    => false,
 							'enum'        => array( 'admin', 'moderator', 'member' ),
 							'sanitize_callback' => 'sanitize_text_field',
+							'validate_callback' => 'rest_validate_request_arg',
 						),
 					),
 				),
@@ -300,7 +303,7 @@ class Groups extends WP_REST_Controller {
 				array(
 					'methods'             => WP_REST_Server::READABLE,
 					'callback'            => array( $this, 'invite_users_search' ),
-					'permission_callback' => array( $this, 'group_admin_or_moderator_permissions_check' ),
+					'permission_callback' => array( $this, 'group_invite_permissions_check' ),
 					'args'                => array(
 						'id'     => array(
 							'description' => __( 'Group ID.', 'truecommunity' ),
@@ -340,6 +343,32 @@ class Groups extends WP_REST_Controller {
 						),
 						'cover_image_id' => array(
 							'description'       => __( 'Attachment ID for the cover image. Send 0 to remove.', 'truecommunity' ),
+							'type'              => 'integer',
+							'required'          => true,
+							'sanitize_callback' => 'absint',
+						),
+					),
+				),
+			)
+		);
+
+		// Update group photo (avatar). Group admin or moderator only.
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/(?P<id>[\d]+)/avatar',
+			array(
+				array(
+					'methods'             => WP_REST_Server::EDITABLE,
+					'callback'            => array( $this, 'update_avatar' ),
+					'permission_callback' => array( $this, 'update_avatar_permissions_check' ),
+					'args'                => array(
+						'id'              => array(
+							'description' => __( 'Group ID.', 'truecommunity' ),
+							'type'        => 'integer',
+							'required'    => true,
+						),
+						'avatar_image_id' => array(
+							'description'       => __( 'Attachment ID for the group photo. Send 0 to remove.', 'truecommunity' ),
 							'type'              => 'integer',
 							'required'          => true,
 							'sanitize_callback' => 'absint',
@@ -1360,6 +1389,7 @@ class Groups extends WP_REST_Controller {
 			'title'                        => compro_plain_title( $post->ID ),
 			'slug'                         => $post->post_name,
 			'content'                      => wp_strip_all_tags( $post->post_content ),
+			'content_html'                 => wp_kses_post( $post->post_content ),
 			'excerpt'                      => get_the_excerpt( $post->ID ),
 			'date'                         => $post->post_date,
 			'date_gmt'                     => $post->post_date_gmt,
@@ -1380,6 +1410,18 @@ class Groups extends WP_REST_Controller {
 			'current_user_can_manage'      => $current_user_can_manage,
 			'current_user_is_moderator'    => $current_user_is_moderator,
 			'current_user_can_update_cover' => $current_user_can_manage || $current_user_is_moderator,
+			'current_user_can_delete'      => $user_id && ( (int) $post->post_author === $user_id || current_user_can( 'delete_post', $post->ID ) || $this->is_user_group_admin( $post->ID, $user_id ) ),
+			'avatar_image'                 => $this->get_group_avatar_url( $post->ID ),
+			'avatar_image_id'              => (int) get_post_meta( $post->ID, '_compro_group_avatar_id', true ) ?: null,
+			'settings'                     => compro_get_group_settings( $post->ID ),
+			'permissions'                  => array(
+				'can_post'             => compro_user_can_group_action( $post->ID, $user_id, 'post' ),
+				'can_invite'           => compro_user_can_group_action( $post->ID, $user_id, 'invite' ),
+				'can_upload_media'     => compro_user_can_group_action( $post->ID, $user_id, 'media' ),
+				'can_upload_documents' => compro_user_can_group_action( $post->ID, $user_id, 'document' ),
+				'can_message'          => Settings\Modules::is_enabled( 'messages' ) && compro_user_can_group_action( $post->ID, $user_id, 'message' ),
+			),
+			'course_count'                 => Settings\Modules::is_enabled( 'courses' ) ? count( $this->get_group_course_ids( $post->ID ) ) : 0,
 		);
 
 		$context = ! empty( $request['context'] ) ? $request['context'] : 'view';
@@ -1635,6 +1677,15 @@ class Groups extends WP_REST_Controller {
 			return $allowed;
 		}
 
+		// Rejecting a join request is for group admins only, as in the Members tab.
+		if ( 'pending' === $this->get_user_group_join_status( $group_id, $member_id ) && ! $this->is_user_group_admin( $group_id, $user_id ) ) {
+			return new \WP_Error(
+				'rest_forbidden',
+				__( 'Only group admins can answer join requests.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
 		return $this->moderator_target_permissions_check( $group_id, $member_id );
 	}
 
@@ -1645,7 +1696,7 @@ class Groups extends WP_REST_Controller {
 	 * @return bool|WP_Error True if allowed, WP_Error otherwise.
 	 */
 	public function send_group_invite_permissions_check( $request ) {
-		$allowed = $this->group_admin_or_moderator_permissions_check( $request );
+		$allowed = $this->group_invite_permissions_check( $request );
 		if ( is_wp_error( $allowed ) ) {
 			return $allowed;
 		}
@@ -1710,6 +1761,15 @@ class Groups extends WP_REST_Controller {
 					array( 'status' => 404 )
 				);
 			}
+		}
+
+		// Join requests are answered by group admins only, as in the Members tab.
+		if ( 'accept_request' === $request['status'] && ! $this->is_user_group_admin( $group_id, $current ) ) {
+			return new \WP_Error(
+				'rest_forbidden',
+				__( 'Only group admins can answer join requests.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
 		}
 
 		if ( 'accept_request' === $request['status'] && 'pending' !== $this->get_user_group_join_status( $group_id, $member_id ) ) {
@@ -2123,7 +2183,7 @@ class Groups extends WP_REST_Controller {
 		$privacy  = isset( $data['privacy'] ) ? sanitize_text_field( $data['privacy'] ) : 'public';
 
 		if ( empty( $title ) ) {
-			return new \WP_Error( 'validation_error', __( 'Group name is required.', 'truecommunity' ) );
+			return new \WP_Error( 'validation_error', __( 'Group name is required.', 'truecommunity' ), array( 'status' => 400 ) );
 		}
 
 		$privacy = in_array( $privacy, self::$valid_privacy_values, true ) ? $privacy : 'public';
@@ -2267,6 +2327,17 @@ class Groups extends WP_REST_Controller {
 	 */
 	public function update_group( int $group_id, array $data ) {
 		$data['id'] = $group_id;
+
+		// A partial update keeps whatever it does not send (create_group() would reset privacy to public).
+		$post = get_post( $group_id );
+		if ( $post && 'compro_groups' === $post->post_type ) {
+			$data += array(
+				'title'   => $post->post_title,
+				'content' => $post->post_content,
+				'privacy' => $this->get_group_privacy( $group_id ),
+			);
+		}
+
 		return $this->create_group( $data );
 	}
 
@@ -2370,6 +2441,16 @@ class Groups extends WP_REST_Controller {
 				array( 'status' => rest_authorization_required_code() )
 			);
 		}
+
+		// Same rule as the "Create Group" button: site admins only.
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return new \WP_Error(
+				'rest_cannot_create',
+				__( 'Only site admins can create groups.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
 		return true;
 	}
 
@@ -2488,9 +2569,17 @@ class Groups extends WP_REST_Controller {
 			$data['privacy'] = sanitize_text_field( $request['privacy'] );
 		}
 
-		$result = $this->update_group( $post_id, $data );
-		if ( is_wp_error( $result ) ) {
-			return $result;
+		// A settings-only save leaves the name and description alone.
+		if ( ! empty( $data ) ) {
+			$result = $this->update_group( $post_id, $data );
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+		}
+
+		if ( isset( $request['settings'] ) && is_array( $request['settings'] ) ) {
+			compro_update_group_settings( $post_id, $request['settings'] );
+			wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
 		}
 
 		$post = get_post( $post_id );
@@ -2545,7 +2634,8 @@ class Groups extends WP_REST_Controller {
 				array( 'status' => 403 )
 			);
 		}
-		if ( (int) $post->post_author !== $current_user_id && ! current_user_can( 'delete_post', $post_id ) ) {
+		// Any group admin may delete the group, like BuddyBoss.
+		if ( (int) $post->post_author !== $current_user_id && ! current_user_can( 'delete_post', $post_id ) && ! $this->is_user_group_admin( $post_id, $current_user_id ) ) {
 			return new \WP_Error(
 				'rest_cannot_delete',
 				__( 'Sorry, you are not allowed to delete this group.', 'truecommunity' ),
@@ -2947,6 +3037,15 @@ class Groups extends WP_REST_Controller {
 		$member_id = (int) $request['member_id'];
 		$current   = get_current_user_id();
 
+		// Only known roles reach the database.
+		if ( ! in_array( $role, array( 'admin', 'moderator', 'member' ), true ) ) {
+			return new \WP_Error(
+				'rest_invalid_role',
+				__( 'Role must be admin, moderator or member.', 'truecommunity' ),
+				array( 'status' => 400 )
+			);
+		}
+
 		// Prevent an admin from changing their own role via this endpoint.
 		if ( $member_id === $current ) {
 			return new \WP_Error(
@@ -3212,6 +3311,20 @@ class Groups extends WP_REST_Controller {
 					'type'       => 'string',
 					'enum'       => array( 'public', 'private', 'locked' ),
 					'default'    => 'public',
+				),
+				'settings' => array(
+					'description'          => __( 'Who may post, invite, add photos and videos, add files and message members.', 'truecommunity' ),
+					'type'                 => 'object',
+					'properties'           => array_map(
+						static function () {
+							return array(
+								'type' => 'string',
+								'enum' => array( 'members', 'mods', 'admins' ),
+							);
+						},
+						compro_group_settings_defaults()
+					),
+					'additionalProperties' => false,
 				),
 			),
 		);
@@ -3649,6 +3762,7 @@ class Groups extends WP_REST_Controller {
 			'group_created'               => array( 'group_created',               'public',  __( '{{actor}} created a new group: {{item}}',        'truecommunity' ) ),
 			'group_updated'               => array( 'group_updated',               'public',  __( '{{actor}} updated the group: {{item}}',           'truecommunity' ) ),
 			'group_cover_updated'         => array( 'group_cover_updated',         'public',  __( '{{actor}} updated the cover photo of {{item}}',  'truecommunity' ) ),
+			'group_avatar_updated'        => array( 'group_avatar_updated',        'public',  __( '{{actor}} updated the group photo of {{item}}',  'truecommunity' ) ),
 			'group_deleted'               => array( 'group_deleted',               'private', __( '{{actor}} deleted the group: {{item}}',           'truecommunity' ) ),
 			'group_joined'                => array( 'group_joined',                'public',  __( '{{actor}} joined the group {{item}}',             'truecommunity' ) ),
 			'group_join_requested'        => array( 'group_join_requested',        'public',  __( '{{actor}} requested to join the group {{item}}',  'truecommunity' ) ),
@@ -3698,5 +3812,123 @@ class Groups extends WP_REST_Controller {
 				'meta_value'      => $meta_value,
 			)
 		);
+	}
+
+	/**
+	 * Permission check for inviting people: the group's invite setting decides who may.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return bool|\WP_Error
+	 */
+	public function group_invite_permissions_check( $request ) {
+		$allowed = $this->group_member_permissions_check( $request );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+
+		if ( ! compro_user_can_group_action( (int) $request['id'], get_current_user_id(), 'invite' ) ) {
+			return new \WP_Error(
+				'rest_forbidden',
+				__( 'You are not allowed to invite people to this group.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Permission check for PUT /groups/{id}/avatar — same people who may change the cover.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return bool|\WP_Error
+	 */
+	public function update_avatar_permissions_check( $request ) {
+		$allowed = $this->group_admin_or_moderator_permissions_check( $request );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+
+		$group_id        = (int) $request['id'];
+		$avatar_image_id = absint( $request['avatar_image_id'] );
+		if ( $avatar_image_id && (int) get_post_meta( $group_id, '_compro_group_avatar_id', true ) !== $avatar_image_id && ! compro_current_user_can_use_image( $avatar_image_id ) ) {
+			return new \WP_Error(
+				'rest_forbidden',
+				__( 'You cannot use this image.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Handle PUT /groups/{id}/avatar — set or remove the group photo.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return \WP_REST_Response
+	 */
+	public function update_avatar( $request ) {
+		$group_id        = (int) $request['id'];
+		$avatar_image_id = absint( $request['avatar_image_id'] );
+
+		if ( $avatar_image_id ) {
+			update_post_meta( $group_id, '_compro_group_avatar_id', $avatar_image_id );
+		} else {
+			delete_post_meta( $group_id, '_compro_group_avatar_id' );
+		}
+		wp_cache_delete( 'last_changed', COMPRO_CACHE_CHANGED_GROUP );
+
+		$this->log_group_action( 'group_avatar_updated', get_current_user_id(), $group_id );
+
+		return $this->prepare_item_for_response( get_post( $group_id ), $request );
+	}
+
+	/**
+	 * URL of a group's photo (avatar), or '' when it has none.
+	 *
+	 * @param int $group_id Group (post) ID.
+	 * @return string
+	 */
+	public function get_group_avatar_url( int $group_id ): string {
+		$avatar_id = (int) get_post_meta( $group_id, '_compro_group_avatar_id', true );
+		if ( ! $avatar_id ) {
+			return '';
+		}
+
+		$url = wp_get_attachment_image_url( $avatar_id, 'medium' );
+
+		return $url ? $url : (string) wp_get_attachment_url( $avatar_id );
+	}
+
+	/**
+	 * Published courses linked to a group: courses hosted in it or enrolling its members.
+	 *
+	 * @param int $group_id Group (post) ID.
+	 * @return int[] Course IDs.
+	 */
+	public function get_group_course_ids( int $group_id ): array {
+		global $wpdb;
+
+		$cache_key = compro_cache_key( 'Groups::get_group_course_ids', array( $group_id ), array( 'posts' ) );
+		$cached    = wp_cache_get( $cache_key, COMPRO_CACHE_GROUP, false, $found );
+		if ( ! $found ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin custom tables; no WP API available.
+			$cached = $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT DISTINCT p.ID FROM {$wpdb->posts} p
+					WHERE p.post_type = 'compro-courses' AND p.post_status = 'publish'
+					AND ( p.ID IN ( SELECT course_id FROM %i WHERE group_id = %d ) OR p.ID IN ( SELECT course_id FROM %i WHERE group_id = %d ) )
+					ORDER BY p.ID DESC",
+					$wpdb->prefix . 'compro_course_groups',
+					$group_id,
+					$wpdb->prefix . 'compro_course_enroll_groups',
+					$group_id
+				)
+			);
+			wp_cache_set( $cache_key, $cached, COMPRO_CACHE_GROUP );
+		}
+
+		return array_map( 'absint', (array) $cached );
 	}
 }

@@ -83,7 +83,7 @@ class Modules {
 	 */
 	public static function module_definitions( bool $with_labels = true ): array {
 		if ( ! $with_labels ) {
-			$modules = array_fill_keys( array( 'stories', 'groups', 'courses', 'notifications', 'messages' ), array( '', '' ) );
+			$modules = array_fill_keys( array( 'stories', 'groups', 'courses', 'notifications', 'messages', 'documents' ), array( '', '' ) );
 
 			/** This filter is documented below. */
 			return (array) apply_filters( 'compro_module_definitions', $modules );
@@ -109,6 +109,10 @@ class Modules {
 			'messages'      => array(
 				__( 'Messages', 'truecommunity' ),
 				__( 'Direct and group chat between members.', 'truecommunity' ),
+			),
+			'documents'     => array(
+				__( 'Documents', 'truecommunity' ),
+				__( 'A Documents page where members find, organize and share files.', 'truecommunity' ),
 			),
 		);
 

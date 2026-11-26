@@ -95,6 +95,9 @@ class Stories extends WP_REST_Controller {
 		// Clean up visibility data when user or post is deleted
 		add_action( 'delete_user', array( $this, 'delete_user_visibility_data' ) );
 		add_action( 'before_delete_post', array( $this, 'delete_post_visibility_data' ) );
+
+		// A title the author edits stops being hidden.
+		add_action( 'post_updated', array( $this, 'show_edited_title' ), 10, 3 );
 		
 		// Register REST API routes
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
@@ -341,13 +344,13 @@ class Stories extends WP_REST_Controller {
 			return true;
 		}
 
-		// Site admins moderate every story, like Post_Access already allows for its media.
-		if ( current_user_can( 'manage_options' ) ) {
-			return true;
-		}
-
 		// Meta may hold either the slug ('public', 'only_me', 'friends') or the numeric value.
 		$visibility = is_numeric( $visibility ) ? (string) (int) $visibility : (string) compro_get_visibility_value( $visibility );
+
+		// Site admins moderate every story except another member's Only Me.
+		if ( '2' !== $visibility && current_user_can( 'manage_options' ) ) {
+			return true;
+		}
 
 		if ( '1' === $visibility ) {
 			return true;
@@ -1654,6 +1657,7 @@ class Stories extends WP_REST_Controller {
 			'link'        => get_permalink( $post->ID ),
 			'status'      => $post->post_status,
 			'type'        => $post->post_type,
+			'hide_title'  => compro_story_hides_title( $post->ID ),
 		);
 
 		// Get post meta
@@ -3165,5 +3169,42 @@ class Stories extends WP_REST_Controller {
 		Post_Reactions::get_instance()->prime_meta( $post_ids, 'post' );
 		Post_Bookmark::get_instance()->prime_post_status( $post_ids );
 		Post_Sticky::get_instance()->prime_post_status( $post_ids );
+	}
+
+	/**
+	 * Stop hiding a story's title once its author changes it.
+	 *
+	 * @param int      $post_id     Post ID.
+	 * @param \WP_Post $post_after  Post after the update.
+	 * @param \WP_Post $post_before Post before the update.
+	 * @return void
+	 */
+	public function show_edited_title( int $post_id, $post_after, $post_before ): void {
+		if ( $post_after->post_title !== $post_before->post_title && compro_story_hides_title( $post_id ) ) {
+			delete_post_meta( $post_id, '_compro_hide_title' );
+		}
+	}
+
+	/**
+	 * Change a story's visibility from outside the REST flow (e.g. Documents privacy).
+	 *
+	 * @param int    $post_id    Story ID.
+	 * @param string $visibility public, friends or only_me.
+	 * @return void
+	 */
+	public function set_story_visibility( int $post_id, string $visibility ): void {
+		$this->update_story_visibility( $post_id, $visibility );
+	}
+
+	/**
+	 * Create a story from a server-side flow (e.g. a Documents upload), with the usual validation and logging.
+	 *
+	 * @param array $post_data Same shape process_post_save() takes.
+	 * @return int|\WP_Error New post ID.
+	 */
+	public function create_story( array $post_data ) {
+		unset( $post_data['post_id'] );
+
+		return $this->process_post_save( $post_data );
 	}
 }

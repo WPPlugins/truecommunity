@@ -71,7 +71,8 @@ class Post_Access {
 			return $this->not_found();
 		}
 
-		if ( current_user_can( 'manage_options' ) ) {
+		// Site admins see everything except another member's Only Me post.
+		if ( current_user_can( 'manage_options' ) && ! $this->is_others_only_me( $post ) ) {
 			return true;
 		}
 
@@ -90,7 +91,12 @@ class Post_Access {
 
 		$entity_id = (int) get_post_meta( $post->ID, '_compro_entity_id', true );
 		if ( $entity_id > 0 ) {
-			return compro_has_user_group_access_permission( $entity_id, get_current_user_id() ) ? true : $this->forbidden();
+			if ( ! compro_has_user_group_access_permission( $entity_id, get_current_user_id() ) ) {
+				return $this->forbidden();
+			}
+
+			// A post in a restricted group folder is limited to admins and moderators, or its author.
+			return Media_Folders::can_view_group_post( (int) $post->ID, get_current_user_id() ) ? true : $this->not_found();
 		}
 
 		/** This filter is documented in inc/classes/class-post-comment.php */
@@ -273,5 +279,21 @@ class Post_Access {
 	 */
 	private function owner_post_types(): array {
 		return array_values( array_unique( array_merge( array_values( get_post_types() ), array( 'compro-stories-group' ) ) ) );
+	}
+
+	/**
+	 * Whether a post is set to Only Me by someone other than the current user.
+	 *
+	 * @param \WP_Post $post Post object.
+	 * @return bool
+	 */
+	private function is_others_only_me( \WP_Post $post ): bool {
+		if ( (int) $post->post_author === get_current_user_id() ) {
+			return false;
+		}
+		$visibility = (string) get_post_meta( $post->ID, '_compro_post_visibility', true );
+		$group      = (string) get_post_meta( $post->ID, Media_Folders::GROUP_VISIBILITY_META, true );
+
+		return in_array( $visibility, array( 'only_me', '2' ), true ) || 'only_me' === $group;
 	}
 }

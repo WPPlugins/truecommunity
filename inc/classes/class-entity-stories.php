@@ -239,6 +239,102 @@ class Entity_Stories extends WP_REST_Controller {
 				),
 			)
 		);
+
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/photos',
+			array(
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_photos' ),
+					'permission_callback' => array( $this, 'get_photos_permissions_check' ),
+					'args'                => array(
+						'entity_id' => array(
+							'description' => __( 'Entity (group) ID whose post photos to list.', 'truecommunity' ),
+							'type'        => 'integer',
+							'required'    => true,
+							'minimum'     => 1,
+						),
+						'type'      => array(
+							'description'       => __( 'Entity type.', 'truecommunity' ),
+							'type'              => 'string',
+							'default'           => 'group',
+							'sanitize_callback' => 'sanitize_key',
+						),
+						'last_item_id' => array(
+							'description'       => __( 'Last photo ID of the previous page for cursor-based pagination.', 'truecommunity' ),
+							'type'              => 'integer',
+							'default'           => 0,
+							'sanitize_callback' => 'absint',
+							'validate_callback' => 'rest_validate_request_arg',
+						),
+						'per_page'  => array(
+							'description' => __( 'Maximum number of photos to return.', 'truecommunity' ),
+							'type'        => 'integer',
+							'default'     => 24,
+							'minimum'     => 1,
+							'maximum'     => 100,
+						),
+						'folder_id' => array(
+							'description' => __( 'Folder to list (0 for the top level); leave out for every photo.', 'truecommunity' ),
+							'type'        => 'integer',
+							'minimum'     => 0,
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/files',
+			array(
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_files' ),
+					'permission_callback' => array( $this, 'get_photos_permissions_check' ),
+					'args'                => array(
+						'entity_id' => array(
+							'description' => __( 'Entity (group) ID whose post files to list.', 'truecommunity' ),
+							'type'        => 'integer',
+							'required'    => true,
+							'minimum'     => 1,
+						),
+						'type'      => array(
+							'description'       => __( 'Entity type.', 'truecommunity' ),
+							'type'              => 'string',
+							'default'           => 'group',
+							'sanitize_callback' => 'sanitize_key',
+						),
+						'search'    => array(
+							'description'       => __( 'Match the file name.', 'truecommunity' ),
+							'type'              => 'string',
+							'default'           => '',
+							'sanitize_callback' => 'sanitize_text_field',
+						),
+						'last_item_id' => array(
+							'description'       => __( 'Last file ID of the previous page for cursor-based pagination.', 'truecommunity' ),
+							'type'              => 'integer',
+							'default'           => 0,
+							'sanitize_callback' => 'absint',
+							'validate_callback' => 'rest_validate_request_arg',
+						),
+						'per_page'  => array(
+							'description' => __( 'Maximum number of files to return.', 'truecommunity' ),
+							'type'        => 'integer',
+							'default'     => 20,
+							'minimum'     => 1,
+							'maximum'     => 100,
+						),
+						'folder_id' => array(
+							'description' => __( 'Folder to list (0 for the top level); leave out for every file. Ignored while searching.', 'truecommunity' ),
+							'type'        => 'integer',
+							'minimum'     => 0,
+						),
+					),
+				),
+			)
+		);
 	}
 
 	/**
@@ -369,7 +465,10 @@ class Entity_Stories extends WP_REST_Controller {
 		$description_text = wp_strip_all_tags( $description );
 		$description_text = trim( $description_text );
 
-		if ( empty( trim( $title ) ) || empty( $description_text ) ) {
+		// Photo and file posts (Photos / Files tab uploads) may skip the description.
+		$has_images = ! empty( $post_data['file_ids'] ) && compro_sanitize_attachment_ids( (array) $post_data['file_ids'], $post_id );
+
+		if ( empty( trim( $title ) ) || ( empty( $description_text ) && ! $has_images ) ) {
 			return new \WP_Error( 'validation_error', __( 'Title and description are required.', 'truecommunity' ), array( 'status' => 400 ) );
 		}
 
@@ -973,8 +1072,13 @@ class Entity_Stories extends WP_REST_Controller {
 			add_filter( 'posts_orderby', array( $this, 'filter_posts_orderby_search' ), 20 );
 		}
 
+		// Posts in a restricted group folder show only to those the folder is open to.
+		add_filter( 'posts_where', array( $this, 'filter_posts_where_group_visibility' ) );
+
 		// Execute query
 		$query = new \WP_Query( $query_args );
+
+		remove_filter( 'posts_where', array( $this, 'filter_posts_where_group_visibility' ) );
 
 		// Remove last_item_id filter if it was added
 		if ( ! empty( $last_item_id ) && $last_item_id > 0 ) {
@@ -1690,7 +1794,12 @@ class Entity_Stories extends WP_REST_Controller {
 			}
 		}
 
-		return $this->check_requested_entity_access( $request );
+		$entity_access = $this->check_requested_entity_access( $request );
+		if ( is_wp_error( $entity_access ) ) {
+			return $entity_access;
+		}
+
+		return $this->check_group_post_settings( $request, $post_id );
 	}
 
 	/**
@@ -1749,6 +1858,12 @@ class Entity_Stories extends WP_REST_Controller {
 
 		$result_id = $result;
 
+		// Files added from inside a Photos/Files folder land in that folder.
+		$media_folder = 0 === $post_id && ! empty( $request['media_folder_id'] ) ? Media_Folders::get_folder( absint( $request['media_folder_id'] ) ) : null;
+		if ( $media_folder && (int) $media_folder->entity_id === $entity_id && $media_folder->entity_type === $entity_type && Media_Folders::can_add( $entity_id, $media_folder->kind, get_current_user_id() ) ) {
+			Media_Folders::assign_post_items( $result_id, (int) $media_folder->id );
+		}
+
 		// Get the created/updated post
 		$post = get_post( $result_id );
 		if ( ! $post ) {
@@ -1772,6 +1887,12 @@ class Entity_Stories extends WP_REST_Controller {
 		// Notifications for new stories only (not updates)
 		if ( 0 === $post_id ) {
 			$actor_user_id = get_current_user_id();
+
+			// Only people who may open the post hear about it (it may sit in a restricted folder).
+			$can_open           = static function ( $user_id ) use ( $result_id ) {
+				return Media_Folders::can_view_group_post( (int) $result_id, (int) $user_id );
+			};
+			$mentioned_user_ids = array_values( array_filter( (array) $mentioned_user_ids, $can_open ) );
 
 			// Notify mentioned users
 			$this->maybe_notify_entity_mention( $result_id, $actor_user_id, $mentioned_user_ids, $entity_id, $entity_type );
@@ -1799,6 +1920,7 @@ class Entity_Stories extends WP_REST_Controller {
 
 				// Mentioned users already got their own notification for this story.
 				$member_ids = array_diff( array_map( 'absint', (array) $member_ids ), array_map( 'absint', $mentioned_user_ids ) );
+				$member_ids = array_filter( $member_ids, $can_open );
 
 				$this->maybe_notify_new_entity_story( $result_id, $entity_id, $entity_type, $actor_user_id, $member_ids );
 			}
@@ -1879,7 +2001,12 @@ class Entity_Stories extends WP_REST_Controller {
 			);
 		}
 
-		return $this->check_requested_entity_access( $request );
+		$entity_access = $this->check_requested_entity_access( $request );
+		if ( is_wp_error( $entity_access ) ) {
+			return $entity_access;
+		}
+
+		return $this->check_group_post_settings( $request, $post_id );
 	}
 
 	/**
@@ -2879,5 +3006,442 @@ class Entity_Stories extends WP_REST_Controller {
 		}
 
 		return array_map( 'absint', (array) $cached );
+	}
+
+	/**
+	 * Check if a given request can list an entity's photos.
+	 *
+	 * @param WP_REST_Request $request Full details about the request.
+	 * @return true|\WP_Error
+	 */
+	public function get_photos_permissions_check( $request ) {
+		$logged_in = compro_rest_logged_in_check();
+		if ( is_wp_error( $logged_in ) ) {
+			return $logged_in;
+		}
+
+		return $this->check_entity_access( absint( $request['entity_id'] ), true );
+	}
+
+	/**
+	 * List the images attached to an entity's published posts, newest post first.
+	 *
+	 * @param WP_REST_Request $request Full details about the request.
+	 * @return WP_REST_Response
+	 */
+	public function get_photos( $request ) {
+		$args         = $this->get_media_args( $request, 'photo' );
+		$per_page     = $args['per_page'];
+		$last_item_id = $args['last_item_id'];
+
+		$photos   = $this->build_photos_query( $args );
+		$has_more = count( $photos ) > $per_page;
+
+		if ( $has_more ) {
+			$photos = array_slice( $photos, 0, $per_page );
+		}
+
+		_prime_post_caches( array_merge( array_column( $photos, 'id' ), array_column( $photos, 'post_id' ) ), false, true );
+		cache_users( array_unique( array_column( $photos, 'author' ) ) );
+
+		$items = array();
+		foreach ( $photos as $photo ) {
+			$items[] = $this->prepare_photo_for_response( $photo );
+		}
+
+		// Get metadata using get_photos_metadata method (same pattern as Groups and Courses).
+		$meta_data = $this->get_photos_metadata( $last_item_id, $per_page, $args );
+
+		$meta = array(
+			'total'    => isset( $meta_data['total_items'] ) ? $meta_data['total_items'] : 0,
+			'has_more' => isset( $meta_data['has_more'] ) ? $meta_data['has_more'] : false,
+		);
+		if ( isset( $meta_data['last_item_id'] ) && ! empty( $meta_data['last_item_id'] ) && $meta['has_more'] ) {
+			$meta['last_item_id'] = $meta_data['last_item_id'];
+		}
+
+		$total = $meta['total'];
+
+		$response_data = array(
+			'items' => $items,
+			'meta'  => $meta,
+		);
+
+		$response = rest_ensure_response( $response_data );
+		$response->header( 'X-WP-Total', $total );
+		$response->header( 'X-WP-TotalPages', (int) ceil( $total / $per_page ) );
+
+		return $response;
+	}
+
+	/**
+	 * Listing arguments shared by the photos and files collections.
+	 *
+	 * @param WP_REST_Request $request Full details about the request.
+	 * @param string          $kind    photo or file.
+	 * @return array
+	 */
+	private function get_media_args( $request, string $kind ): array {
+		return array(
+			'entity_id' => absint( $request['entity_id'] ),
+			'type'      => sanitize_key( $request['type'] ?: 'group' ),
+			'kind'      => $kind,
+			// Left out = every folder, as older clients expect.
+			'folder_id' => compro_request_has_input( $request, 'folder_id' ) ? absint( $request['folder_id'] ) : null,
+			'search'    => 'file' === $kind ? trim( (string) $request['search'] ) : '',
+			'last_item_id' => absint( $request['last_item_id'] ),
+			'per_page'  => min( 100, max( 1, absint( $request['per_page'] ) ) ),
+		);
+	}
+
+	/**
+	 * One page of the image attachments of an entity's published posts, newest post first.
+	 *
+	 * @param array $args Result of get_media_args().
+	 * @return array[] Rows of id, post_id, author, date and folder_id.
+	 */
+	private function build_photos_query( array $args ): array {
+		return Media_Folders::query_items( $args );
+	}
+
+	/**
+	 * Total number of photos matching the listing.
+	 *
+	 * @param array $args Result of get_media_args().
+	 * @return int
+	 */
+	private function get_photos_total( array $args ): int {
+		return Media_Folders::count_items( $args );
+	}
+
+	/**
+	 * Get metadata for the photos collection (can be used without API request).
+	 *
+	 * @param int   $last_item_id Optional. Last photo ID to calculate has_more.
+	 * @param int   $per_page     Optional. Number of photos per page.
+	 * @param array $args         Optional. Result of get_media_args().
+	 * @return array Array with 'total_items', 'has_more', 'last_item_id' on success.
+	 */
+	public function get_photos_metadata( int $last_item_id = 0, int $per_page = 20, array $args = array() ): array {
+		$meta_args = $args;
+		unset( $meta_args['last_item_id'], $meta_args['per_page'] );
+
+		$total = $this->get_photos_total( $meta_args );
+
+		$has_more             = false;
+		$current_page_last_id = null;
+
+		if ( ! empty( $last_item_id ) && $last_item_id > 0 ) {
+			$query_args = array_merge(
+				$meta_args,
+				array(
+					'last_item_id' => $last_item_id,
+					'per_page'     => $per_page + 1,
+				)
+			);
+
+			// Fetch per_page + 1 to see if there are more photos available.
+			$check_rows = $this->build_photos_query( $query_args );
+			$has_more   = count( $check_rows ) > $per_page;
+
+			if ( $has_more && ! empty( $check_rows ) && count( $check_rows ) > $per_page ) {
+				$current_page_last_id = isset( $check_rows[ $per_page - 1 ]['id'] )
+					? (int) $check_rows[ $per_page - 1 ]['id']
+					: null;
+			}
+		} else {
+			$has_more = $total > $per_page;
+
+			if ( $has_more ) {
+				$check_rows = $this->build_photos_query( array_merge( $meta_args, array( 'per_page' => $per_page ) ) );
+				if ( ! empty( $check_rows ) ) {
+					$last_item            = end( $check_rows );
+					$current_page_last_id = $last_item ? (int) $last_item['id'] : null;
+				}
+			}
+		}
+
+		$return_array = array(
+			'total_items' => $total,
+			'has_more'    => $has_more,
+		);
+
+		if ( $has_more && ! empty( $current_page_last_id ) ) {
+			$return_array['last_item_id'] = $current_page_last_id;
+		}
+
+		return $return_array;
+	}
+
+	/**
+	 * Prepare one photo for the REST response.
+	 *
+	 * @param array $photo Row from build_photos_query().
+	 * @return array
+	 */
+	private function prepare_photo_for_response( array $photo ): array {
+		$thumb = wp_get_attachment_image_url( $photo['id'], 'medium_large' );
+
+		return array(
+			'id'      => $photo['id'],
+			'url'     => wp_get_attachment_url( $photo['id'] ),
+			'thumb'   => $thumb ? $thumb : wp_get_attachment_url( $photo['id'] ),
+			'alt'     => get_post_meta( $photo['id'], '_wp_attachment_image_alt', true ),
+			'post_id' => $photo['post_id'],
+			'folder_id' => $photo['folder_id'],
+			'author_id' => $photo['author'],
+			'name'    => get_the_author_meta( 'display_name', $photo['author'] ),
+			'avatar'  => get_avatar_url( $photo['author'], array( 'size' => 72 ) ),
+			'date'    => $photo['date'],
+			// Parent post description, shown as the photo caption in the viewer.
+			'caption' => compro_strip_mention_emails( (string) get_post_field( 'post_content', $photo['post_id'] ) ),
+		);
+	}
+
+	/**
+	 * Apply a group's permission settings to a post create or edit.
+	 *
+	 * A new post needs the post setting; photos and videos added to the post
+	 * need the media setting and other files the document setting. Attachments
+	 * the post already had are not checked again.
+	 *
+	 * @param WP_REST_Request $request Full details about the request.
+	 * @param int             $post_id Post being edited (0 for a new post).
+	 * @return true|\WP_Error
+	 */
+	protected function check_group_post_settings( $request, int $post_id ) {
+		$entity_id   = isset( $request['entity_id'] ) ? absint( $request['entity_id'] ) : 0;
+		$entity_type = isset( $request['type'] ) ? sanitize_key( $request['type'] ) : 'group';
+		if ( ! $entity_id && $post_id ) {
+			$entity_id   = (int) get_post_meta( $post_id, '_compro_entity_id', true );
+			$entity_type = (string) get_post_meta( $post_id, '_compro_entity_type', true ) ?: 'group';
+		}
+
+		if ( ! $entity_id || 'group' !== $entity_type || 'compro_groups' !== get_post_type( $entity_id ) ) {
+			return true;
+		}
+
+		$user_id = get_current_user_id();
+
+		if ( ! $post_id && ! compro_user_can_group_action( $entity_id, $user_id, 'post' ) ) {
+			return new \WP_Error(
+				'rest_group_post_forbidden',
+				__( 'You are not allowed to post in this group.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		$old_files = $post_id ? array_map( 'absint', (array) get_post_meta( $post_id, '_compro_post_images', true ) ) : array();
+		$new_files = compro_request_has_input( $request, 'file_ids' ) ? array_diff( compro_parse_id_list( $request['file_ids'] ), $old_files ) : array();
+
+		$adds_media = false;
+		$adds_files = false;
+		foreach ( $new_files as $file_id ) {
+			if ( wp_attachment_is_image( $file_id ) ) {
+				$adds_media = true;
+			} else {
+				$adds_files = true;
+			}
+		}
+
+		if ( compro_request_has_input( $request, 'video_urls' ) ) {
+			$old_videos = $post_id ? (array) get_post_meta( $post_id, '_compro_post_videos', true ) : array();
+			$adds_media = $adds_media || array_diff( compro_sanitize_video_urls( compro_parse_url_list( $request['video_urls'] ) ), $old_videos );
+		}
+
+		if ( $adds_media && ! compro_user_can_group_action( $entity_id, $user_id, 'media' ) ) {
+			return new \WP_Error(
+				'rest_group_media_forbidden',
+				__( 'You are not allowed to add photos or videos in this group.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		if ( $adds_files && ! compro_user_can_group_action( $entity_id, $user_id, 'document' ) ) {
+			return new \WP_Error(
+				'rest_group_document_forbidden',
+				__( 'You are not allowed to add files in this group.', 'truecommunity' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		return true;
+	}
+
+	/**
+	 * List the files (non-image attachments) of an entity's published posts, newest post first.
+	 *
+	 * @param WP_REST_Request $request Full details about the request.
+	 * @return WP_REST_Response
+	 */
+	public function get_files( $request ) {
+		$args         = $this->get_media_args( $request, 'file' );
+		$per_page     = $args['per_page'];
+		$last_item_id = $args['last_item_id'];
+
+		$files    = $this->build_files_query( $args );
+		$has_more = count( $files ) > $per_page;
+
+		if ( $has_more ) {
+			$files = array_slice( $files, 0, $per_page );
+		}
+
+		_prime_post_caches( array_merge( array_column( $files, 'id' ), array_column( $files, 'post_id' ) ), false, true );
+		cache_users( array_unique( array_column( $files, 'author' ) ) );
+
+		$items = array();
+		foreach ( $files as $file ) {
+			$items[] = $this->prepare_file_for_response( $file );
+		}
+
+		// Get metadata using get_files_metadata method (same pattern as Groups and Courses).
+		$meta_data = $this->get_files_metadata( $last_item_id, $per_page, $args );
+
+		$meta = array(
+			'total'    => isset( $meta_data['total_items'] ) ? $meta_data['total_items'] : 0,
+			'has_more' => isset( $meta_data['has_more'] ) ? $meta_data['has_more'] : false,
+		);
+		if ( isset( $meta_data['last_item_id'] ) && ! empty( $meta_data['last_item_id'] ) && $meta['has_more'] ) {
+			$meta['last_item_id'] = $meta_data['last_item_id'];
+		}
+
+		$total = $meta['total'];
+
+		$response_data = array(
+			'items' => $items,
+			'meta'  => $meta,
+		);
+
+		$response = rest_ensure_response( $response_data );
+		$response->header( 'X-WP-Total', $total );
+		$response->header( 'X-WP-TotalPages', (int) ceil( $total / $per_page ) );
+
+		return $response;
+	}
+
+	/**
+	 * One page of the non-image attachments of an entity's published posts, newest post first.
+	 *
+	 * @param array $args Result of get_media_args().
+	 * @return array[] Rows of id, post_id, author, date and folder_id.
+	 */
+	private function build_files_query( array $args ): array {
+		return Media_Folders::query_items( $args );
+	}
+
+	/**
+	 * Total number of files matching the listing.
+	 *
+	 * @param array $args Result of get_media_args().
+	 * @return int
+	 */
+	private function get_files_total( array $args ): int {
+		return Media_Folders::count_items( $args );
+	}
+
+	/**
+	 * Get metadata for the files collection (can be used without API request).
+	 *
+	 * @param int   $last_item_id Optional. Last file ID to calculate has_more.
+	 * @param int   $per_page     Optional. Number of files per page.
+	 * @param array $args         Optional. Result of get_media_args().
+	 * @return array Array with 'total_items', 'has_more', 'last_item_id' on success.
+	 */
+	public function get_files_metadata( int $last_item_id = 0, int $per_page = 20, array $args = array() ): array {
+		$meta_args = $args;
+		unset( $meta_args['last_item_id'], $meta_args['per_page'] );
+
+		$total = $this->get_files_total( $meta_args );
+
+		$has_more             = false;
+		$current_page_last_id = null;
+
+		if ( ! empty( $last_item_id ) && $last_item_id > 0 ) {
+			$query_args = array_merge(
+				$meta_args,
+				array(
+					'last_item_id' => $last_item_id,
+					'per_page'     => $per_page + 1,
+				)
+			);
+
+			// Fetch per_page + 1 to see if there are more files available.
+			$check_rows = $this->build_files_query( $query_args );
+			$has_more   = count( $check_rows ) > $per_page;
+
+			if ( $has_more && ! empty( $check_rows ) && count( $check_rows ) > $per_page ) {
+				$current_page_last_id = isset( $check_rows[ $per_page - 1 ]['id'] )
+					? (int) $check_rows[ $per_page - 1 ]['id']
+					: null;
+			}
+		} else {
+			$has_more = $total > $per_page;
+
+			if ( $has_more ) {
+				$check_rows = $this->build_files_query( array_merge( $meta_args, array( 'per_page' => $per_page ) ) );
+				if ( ! empty( $check_rows ) ) {
+					$last_item            = end( $check_rows );
+					$current_page_last_id = $last_item ? (int) $last_item['id'] : null;
+				}
+			}
+		}
+
+		$return_array = array(
+			'total_items' => $total,
+			'has_more'    => $has_more,
+		);
+
+		if ( $has_more && ! empty( $current_page_last_id ) ) {
+			$return_array['last_item_id'] = $current_page_last_id;
+		}
+
+		return $return_array;
+	}
+
+	/**
+	 * Prepare one file for the REST response.
+	 *
+	 * @param array $file Row from build_files_query().
+	 * @return array
+	 */
+	private function prepare_file_for_response( array $file ): array {
+		$path   = get_attached_file( $file['id'] );
+		$url    = (string) wp_get_attachment_url( $file['id'] );
+		$folder = $file['folder_id'] ? Media_Folders::get_folder( $file['folder_id'] ) : null;
+
+		return array(
+			'folder_id'   => $file['folder_id'],
+			// Search results span folders, so each says where it lives.
+			'folder_name' => $folder ? $folder->name : '',
+			'id'          => $file['id'],
+			'url'         => $url,
+			'name'        => compro_plain_title( $file['id'] ),
+			'filename'    => wp_basename( (string) wp_parse_url( $url, PHP_URL_PATH ) ),
+			'ext'         => strtolower( pathinfo( (string) wp_parse_url( $url, PHP_URL_PATH ), PATHINFO_EXTENSION ) ),
+			'mime'        => get_post_mime_type( $file['id'] ),
+			'size'        => ( $path && file_exists( $path ) ) ? (int) filesize( $path ) : 0,
+			'post_id'     => $file['post_id'],
+			'author_id'   => $file['author'],
+			'author_name' => get_the_author_meta( 'display_name', $file['author'] ),
+			'avatar'      => get_avatar_url( $file['author'], array( 'size' => 72 ) ),
+			'date'        => $file['date'],
+		);
+	}
+
+	/**
+	 * Keep group posts limited to admins and moderators (or to their author) out of other members' feeds.
+	 *
+	 * @param string $where The WHERE clause of the query.
+	 * @return string
+	 */
+	public function filter_posts_where_group_visibility( $where ) {
+		global $wpdb;
+
+		return $where . ' AND ' . Media_Folders::group_post_visible_sql(
+			"{$wpdb->posts}.ID",
+			"{$wpdb->posts}.post_author",
+			"( SELECT CAST( gm_e.meta_value AS UNSIGNED ) FROM {$wpdb->postmeta} gm_e WHERE gm_e.post_id = {$wpdb->posts}.ID AND gm_e.meta_key = '_compro_entity_id' LIMIT 1 )",
+			get_current_user_id()
+		);
 	}
 }
