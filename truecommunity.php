@@ -4,7 +4,7 @@
  * Description:       Build and manage online communities with advanced membership, groups, and engagement features.
  * Requires at least: 6.3
  * Requires PHP:      8.0
- * Version:           0.2.0
+ * Version:           0.2.1
  * Author:            TrueCommunity
  * Author URI:        https://truecommunitypro.com
  * License:           GPL-2.0-or-later
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-define( 'COMPRO_VERSION', '0.2.0' );
+define( 'COMPRO_VERSION', '0.2.1' );
 define( 'COMPRO_DIR_PATH', plugin_dir_path( __FILE__ ) );
 define( 'COMPRO_DIR_URL', untrailingslashit( plugin_dir_url( __FILE__ ) ) );
 define( 'COMPRO_DIR_FILE', __FILE__ );

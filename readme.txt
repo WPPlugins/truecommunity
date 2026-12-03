@@ -4,7 +4,7 @@ Tags: community, lms, courses, social network, groups
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 0.2.0
+Stable tag: 0.2.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -337,6 +337,9 @@ TrueCommunity does not call any external service on its own and sends nothing in
 
 == Changelog ==
 
+= 0.2.1 - 2026-12-03 =
+* Fix: Sites running Jetpack could show a critical error instead of the page, including the login page. They now load normally.
+
 = 0.2.0 - 2026-11-27 =
 * New: Documents. A Documents page (All Documents, My Documents, My Groups) where members find, upload, search, sort and organize files in folders. Files shared in posts show up here automatically. Each file and folder can be Public, Friends or Only Me, and folders download as a ZIP or share a download link. Documents is on by default; turn it off in Settings > Modules.
 * New: A Documents tab on member profiles that shows only what the visitor is allowed to see.
@@ -413,6 +416,9 @@ TrueCommunity does not call any external service on its own and sends nothing in
 * Initial release.
 
 == Upgrade Notice ==
+
+= 0.2.1 =
+Fixes a critical error on sites running Jetpack. Update right away if you use Jetpack.
 
 = 0.2.0 =
 Documents, group Photos and Files with folders, a group Manage page, group Courses and group messages. Documents is on by default and can be turned off in Settings > Modules. "Only Me" items are now hidden from site administrators too.

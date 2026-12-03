@@ -236,10 +236,12 @@ class Authenticators extends WP_REST_Controller {
 	 * Authenticate request by verifying Bearer JWT token from Authorization header.
 	 * Hooked into `determine_current_user` so is_user_logged_in() works for JWT requests.
 	 *
-	 * @param int|false $user_id Current user ID or false.
-	 * @return int|false User ID if token valid, otherwise original value.
+	 * Left untyped because other plugins (e.g. Jetpack) pass null through this filter.
+	 *
+	 * @param int|false|null $user_id Current user ID, or false/null when not determined.
+	 * @return int|false|null User ID if token valid, otherwise original value.
 	 */
-	public function authenticate_jwt_token( int|false $user_id ): int|false {
+	public function authenticate_jwt_token( $user_id ) {
 		// Already authenticated via cookie — don't override.
 		if ( ! empty( $user_id ) ) {
 			return $user_id;
